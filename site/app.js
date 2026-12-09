@@ -37,7 +37,6 @@ const DAY = 864e5;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const opt = (v,l,sel) => `<option value="${esc(v)}"${sel?' selected':''}>${esc(l)}</option>`;
-const usd = n => (n===null||n===undefined||n==='') ? '—' : '$'+Math.round(Number(n)).toLocaleString('en-US');
 const sum = (a,f) => a.reduce((s,x)=>s+(Number(f(x))||0),0);
 const startOfDay = d => { const x=new Date(d); x.setHours(0,0,0,0); return x; };
 const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -230,20 +229,20 @@ function renderDashboard(){
     ['მოგებული გარიგებები',won.size,lbl+' · გადავიდა ტრანზაქციაზე','good',''],
     ['დაკარგული გარიგებები',lost.size,lbl,lost.size?'warn':'',''],
     ['მოგების წილი',closed?Math.round(won.size/closed*100)+'%':'—','მოგებული ÷ (მოგებული + დაკარგული), '+lbl,'',''],
-    ['მოსალოდნელი შემოსავალი',usd(sum(notLost,l=>l.expected_revenue)),'USD/თვე · არადაკარგული ლიდები, სავარაუდო','',''],
-    ['პოტენციური ბრუნვა',usd(sum(notLost,l=>l.potential_volume)),'USD/თვე · არადაკარგული ლიდები, სავარაუდო','',''],
+    ['Hot ლიდები',notLost.filter(l=>l.priority==='hot').length,'არადაკარგული, პრიორიტეტი Hot','','leads?prio=hot'],
+    ['შემდეგი ნაბიჯის გარეშე',notLost.filter(l=>!nextStep(l)).length,'არადაკარგული ლიდები',notLost.some(l=>!nextStep(l))?'warn':'','tasks?nonext'],
   ];
   $('kpis').innerHTML=K.map(([a,b,c,cls,go])=>`<div class="kpi ${cls}"${go?` data-go="${go}" role="link" tabindex="0"`:''} title="${esc(c)}"><span>${esc(a)}</span><b>${esc(b)}</b><small>${esc(c)}</small></div>`).join('');
 
   // ეტაპები
   const max=Math.max(1,...STAGES.map(s=>L.filter(l=>l.stage===s.k).length));
-  $('dPipe').innerHTML='<div class="bars">'+STAGES.map(s=>{ const ls=L.filter(l=>l.stage===s.k); return `<div class="bar"><span>${esc(s.l)}</span><div class="tr"><div class="fl" style="width:${ls.length/max*100}%;background:${s.c}"></div></div><span class="n num">${ls.length}</span><span class="v num">${ls.length?usd(sum(ls,l=>l.expected_revenue)):''}</span></div>`; }).join('')+'</div><p class="muted sm" style="margin:10px 0 0">მარჯვნივ: მოსალოდნელი შემოსავალი ეტაპზე (USD/თვე, სავარაუდო).</p>';
+  $('dPipe').innerHTML='<div class="bars">'+STAGES.map(s=>{ const ls=L.filter(l=>l.stage===s.k); return `<div class="bar"><span>${esc(s.l)}</span><div class="tr"><div class="fl" style="width:${ls.length/max*100}%;background:${s.c}"></div></div><span class="n num">${ls.length}</span><span></span></div>`; }).join('')+'</div>';
 
   // გუნდი
   $('dTeamPeriod').textContent='· '+lbl;
   const rows=activeMembers().filter(m=>!owner||m.user_id===owner).map(m=>{ const ml=leads.filter(l=>l.owner===m.user_id), mt=tasks.filter(t=>t.assignee===m.user_id&&(t.status==='open'||t.status==='waiting'));
-    return `<tr><td class="t">${esc(m.name)}</td><td class="num">${ml.length}</td><td class="num">${ml.filter(l=>inR(l.created_at,r)).length}</td><td class="num">${ml.filter(l=>DEAL.includes(l.stage)).length}</td><td class="num">${ml.filter(l=>WON.includes(l.stage)).length}</td><td class="num">${wonIn(r,m.user_id).size}</td><td class="num">${lostIn(r,m.user_id).size}</td><td class="num ${mt.some(t=>new Date(t.due_at)<now)?'late':''}">${mt.filter(t=>new Date(t.due_at)<now).length}</td><td class="num">${usd(sum(ml.filter(l=>l.stage!=='lost'),l=>l.expected_revenue))}</td></tr>`; }).join('');
-  $('dTeam').innerHTML='<thead><tr><th>თანამშრომელი</th><th class="num">ლიდები</th><th class="num">ახალი</th><th class="num">გარიგებები</th><th class="num">აქტ. კლიენტები</th><th class="num">მოგებული</th><th class="num">დაკარგული</th><th class="num">ვადაგადაც.</th><th class="num">მოსალ. შემოსავალი</th></tr></thead><tbody>'+rows+'</tbody>';
+    return `<tr><td class="t">${esc(m.name)}</td><td class="num">${ml.length}</td><td class="num">${ml.filter(l=>inR(l.created_at,r)).length}</td><td class="num">${ml.filter(l=>DEAL.includes(l.stage)).length}</td><td class="num">${ml.filter(l=>WON.includes(l.stage)).length}</td><td class="num">${wonIn(r,m.user_id).size}</td><td class="num">${lostIn(r,m.user_id).size}</td><td class="num ${mt.some(t=>new Date(t.due_at)<now)?'late':''}">${mt.filter(t=>new Date(t.due_at)<now).length}</td></tr>`; }).join('');
+  $('dTeam').innerHTML='<thead><tr><th>თანამშრომელი</th><th class="num">ლიდები</th><th class="num">ახალი</th><th class="num">გარიგებები</th><th class="num">აქტ. კლიენტები</th><th class="num">მოგებული</th><th class="num">დაკარგული</th><th class="num">ვადაგადაც.</th></tr></thead><tbody>'+rows+'</tbody>';
 
   const li=(id,title,sub,right,cls='')=>`<div class="li" data-lead="${esc(id)}"><div><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div><div class="r ${cls}">${esc(right)}</div></div>`;
   const empty=t=>`<div class="empty">${esc(t)}</div>`;
@@ -258,8 +257,8 @@ function renderDashboard(){
   $('dOver').innerHTML=ov.slice(0,8).map(t=>{const l=leadById(t.lead_id);return li(t.lead_id||'',t.description,(l?leadTitle(l)+' · ':'')+nameOf(t.assignee),fDT(t.due_at),'late');}).join('')||empty('ვადაგადაცილებული დავალება არ არის.');
   const mt=openT.filter(t=>t.type==='meeting'&&new Date(t.due_at)>=now).slice(0,8);
   $('dMeet').innerHTML=mt.map(t=>{const l=leadById(t.lead_id);return li(t.lead_id||'',l?leadTitle(l):t.description,t.description+' · '+nameOf(t.assignee),fDT(t.due_at));}).join('')||empty('დაგეგმილი შეხვედრა არ არის.');
-  const hot=notLost.filter(l=>l.priority==='hot'&&!WON.includes(l.stage)).sort((a,b)=>(b.expected_revenue||0)-(a.expected_revenue||0)).slice(0,6);
-  $('dHot').innerHTML=hot.map(l=>li(l.id,leadTitle(l),SM[l.stage].l+' · '+nameOf(l.owner),usd(l.expected_revenue)+'/თვე')).join('')||empty('Hot ლიდები ჯერ არ არის.');
+  const hot=notLost.filter(l=>l.priority==='hot'&&!WON.includes(l.stage)).sort((a,b)=>STAGES.findIndex(s=>s.k===b.stage)-STAGES.findIndex(s=>s.k===a.stage)).slice(0,6);
+  $('dHot').innerHTML=hot.map(l=>li(l.id,leadTitle(l),SM[l.stage].l+' · '+nameOf(l.owner),dLabel(daysSince(l.stage_changed_at))+' ეტაპზე')).join('')||empty('Hot ლიდები ჯერ არ არის.');
   const st=notLost.filter(isStale).sort((a,b)=>daysSince(lastTouch(b))-daysSince(lastTouch(a))).slice(0,8);
   $('dStale').innerHTML=st.map(l=>li(l.id,leadTitle(l),SM[l.stage].l+' · '+nameOf(l.owner),daysSince(lastTouch(l))+' დღე აქტივობის გარეშე','warn')).join('')||empty(`ყველა ლიდზე აქტივობა იყო ბოლო ${staleDays()} დღეში.`);
   const ev=[...notes.map(n=>({id:n.lead_id,at:n.created_at,by:n.owner,txt:ACT[n.type]+': '+n.text})),...hist.filter(h=>h.from_stage).map(h=>({id:h.lead_id,at:h.changed_at,by:h.changed_by,txt:'ეტაპი → '+(SM[h.to_stage]||{}).l}))]
@@ -267,7 +266,7 @@ function renderDashboard(){
   $('dRecent').innerHTML=ev.map(e=>li(e.id,leadTitle(leadById(e.id)),e.txt.slice(0,90),nameOf(e.by)+' · '+fDT(e.at))).join('')||empty('აქტივობები ჯერ არ არის.');
 }
 $('kpis').addEventListener('click',e=>{ const k=e.target.closest('[data-go]'); if(!k) return; const [v,arg]=k.dataset.go.split('?');
-  if(v==='tasks'&&arg){ taskTab=arg; } if(v==='leads'&&arg&&arg.startsWith('status=')){ $('fStatus').value=arg.slice(7); } location.hash=v; });
+  if(v==='tasks'&&arg){ taskTab=arg; } if(v==='leads'&&arg&&arg.startsWith('status=')){ $('fStatus').value=arg.slice(7); } if(v==='leads'&&arg&&arg.startsWith('prio=')){ fillSelects(); $('fPriority').value=arg.slice(5); } location.hash=v; });
 $('kpis').addEventListener('keydown',e=>{ if(e.key==='Enter') e.target.click(); });
 for(const id of ['dAttn','dOver','dMeet','dHot','dStale','dRecent']) $(id).addEventListener('click',e=>{ const r=e.target.closest('[data-lead]'); if(r&&r.dataset.lead) openLead(r.dataset.lead); });
 
@@ -283,7 +282,6 @@ const SORTS={
   stage:(a,b)=>STAGES.findIndex(s=>s.k===a.stage)-STAGES.findIndex(s=>s.k===b.stage),
   prio:(a,b)=>PRIO_ORDER[a.priority]-PRIO_ORDER[b.priority],
   owner:(a,b)=>nameOf(a.owner).localeCompare(nameOf(b.owner),'ka'),
-  rev:(a,b)=>(a.expected_revenue||0)-(b.expected_revenue||0),
   next:(a,b)=>{const x=nextStep(a),y=nextStep(b);return (x?x.due_at:'9999').localeCompare(y?y.due_at:'9999');},
   act:(a,b)=>String(lastTouch(a)).localeCompare(String(lastTouch(b))),
 };
@@ -292,14 +290,13 @@ function renderLeads(){
   $('leadsCount').textContent=list.length+' / '+leads.length+' ჩანაწერი';
   const now=new Date(), t1=startOfDay(Date.now()+DAY);
   const th=(k,l,cls='')=>`<th class="${cls}" data-sort="${k}" style="cursor:pointer">${esc(l)}${leadSort.k===k?(leadSort.dir>0?' ↑':' ↓'):''}</th>`;
-  $('leadsTbl').innerHTML='<thead><tr>'+th('company','კომპანია / კონტაქტი')+th('stage','ეტაპი')+'<th>სტატუსი</th>'+th('prio','პრიორიტეტი')+th('owner','პასუხისმგებელი')+th('rev','მოსალ. შემოსავალი','num')+th('next','შემდეგი ნაბიჯი')+th('act','ბოლო აქტივობა')+'</tr></thead><tbody>'+
+  $('leadsTbl').innerHTML='<thead><tr>'+th('company','კომპანია / კონტაქტი')+th('stage','ეტაპი')+'<th>სტატუსი</th>'+th('prio','პრიორიტეტი')+th('owner','პასუხისმგებელი')+th('next','შემდეგი ნაბიჯი')+th('act','ბოლო აქტივობა')+'</tr></thead><tbody>'+
   list.map(l=>{ const s=SM[l.stage], n=nextStep(l), st=statusOf(l), late=n&&new Date(n.due_at)<now, tod=n&&!late&&new Date(n.due_at)<t1;
     return `<tr data-id="${esc(l.id)}" tabindex="0"><td><div class="t">${esc(leadTitle(l))} <span class="tag">${esc(l.segment)}</span></div><div class="s">${esc([l.company?l.name:'',l.position,l.sector].filter(Boolean).join(' · '))}</div></td>
     <td><span class="pill" style="--c:${s.c}">${esc(s.l)}</span><div class="s">${dLabel(daysSince(l.stage_changed_at))} ამ ეტაპზე</div></td>
     <td>${st==='inactive'?'<span class="warn">არააქტიური</span>':esc(statusLabel(st))}</td>
     <td><span class="dot prio-${l.priority}"></span>${PRIO[l.priority]}</td>
     <td>${esc(nameOf(l.owner))}</td>
-    <td class="num">${usd(l.expected_revenue)}<div class="s">ბრუნვა ${usd(l.potential_volume)}</div></td>
     <td>${n?`<div class="${late?'late':tod?'today':''}">${late?'ვადაგადაც. · ':''}${fDT(n.due_at)}</div><div class="s">${esc(TT[n.type])}: ${esc(n.description.slice(0,50))}</div>`:(l.stage==='lost'?'<span class="s">—</span>':'<span class="warn">⚠ არ არის</span>')}</td>
     <td>${isStale(l)?'<span class="warn">':''}${dLabel(daysSince(lastTouch(l)))}${isStale(l)?'</span>':''}</td></tr>`; }).join('')+'</tbody>';
   const e=$('leadsEmpty'); e.hidden=!!list.length; e.textContent=leads.length?'ამ ფილტრით ჩანაწერი ვერ მოიძებნა.':'ლიდები ჯერ არ არის. დაამატე პირველი ღილაკით „+ ახალი ლიდი“.';
@@ -314,13 +311,12 @@ $('newLeadBtn').addEventListener('click',()=>openLead(null));
 function renderPipeline(){
   const o=$('kOwner').value, seg=$('kSegment').value, p=$('kPriority').value, now=new Date();
   const L=leads.filter(l=>(!o||l.owner===o)&&(!seg||l.segment===seg)&&(!p||l.priority===p));
-  $('kanban').innerHTML=STAGES.map(s=>{ const ls=L.filter(l=>l.stage===s.k).sort((a,b)=>PRIO_ORDER[a.priority]-PRIO_ORDER[b.priority]||(b.expected_revenue||0)-(a.expected_revenue||0));
-    return `<div class="col" data-stage="${s.k}"><div class="colh" style="--c:${s.c}"><b>${esc(s.l)}</b><span class="num">${ls.length} · ${usd(sum(ls,l=>l.expected_revenue))}</span></div>`+
+  $('kanban').innerHTML=STAGES.map(s=>{ const ls=L.filter(l=>l.stage===s.k).sort((a,b)=>PRIO_ORDER[a.priority]-PRIO_ORDER[b.priority]||String(a.stage_changed_at).localeCompare(String(b.stage_changed_at)));
+    return `<div class="col" data-stage="${s.k}"><div class="colh" style="--c:${s.c}"><b>${esc(s.l)}</b><span class="num">${ls.length}</span></div>`+
     ls.map(l=>{ const n=nextStep(l), stale=isStale(l), late=n&&new Date(n.due_at)<now, ed=canEdit(l);
       return `<div class="kc${stale?' stale':''}" data-id="${esc(l.id)}" draggable="${ed}" tabindex="0">
         <div class="t"><span class="dot prio-${l.priority}" title="${PRIO[l.priority]}"></span>${esc(leadTitle(l))}</div>
         <div class="m"><span>${esc(nameOf(l.owner))}</span><span class="tag">${esc(l.segment)}</span></div>
-        <div class="m"><span class="num">შემ. ${usd(l.expected_revenue)}</span><span class="num">ბრ. ${usd(l.potential_volume)}</span></div>
         <div class="m"><span>${dLabel(daysSince(l.stage_changed_at))} ეტაპზე</span>${stale?`<span class="warn">${daysSince(lastTouch(l))} დღე უმოძრაოდ</span>`:''}</div>
         <div class="m">${s.k==='lost'?`<span>${esc(l.lost_reason||'')}</span>`:n?`<span class="${late?'late':''}">${late?'⚠ ':''}${esc(TT[n.type])} · ${fDT(n.due_at)}</span>`:'<span class="warn">⚠ შემდეგი ნაბიჯი არ არის</span>'}</div>
         ${ed?'<button class="btn sm stg" type="button" data-move>ეტაპი</button>':''}</div>`; }).join('')+'</div>'; }).join('');
@@ -500,7 +496,6 @@ $('aForm').addEventListener('submit',async e=>{
 
 function readForm(){
   const o={}; $('pForm').querySelectorAll('[data-f]').forEach(el=>{ let v=el.value.trim(); o[el.dataset.f]=v===''?null:v; });
-  for(const k of ['potential_volume','expected_revenue']) if(o[k]!==null) o[k]=Number(o[k]);
   if(o.client_type==='person') o.id_code=null; else if(o.id_code) o.id_code=o.id_code.replace(/\s/g,'');
   return o;
 }
@@ -516,7 +511,6 @@ $('pForm').addEventListener('submit',async e=>{
   if(o.client_type==='business'&&!/^\d{9}(\d{2})?$/.test(o.id_code||'')){ msg.textContent='საიდენტიფიკაციო კოდი უნდა იყოს 9 ციფრი (კომპანია) ან 11 ციფრი (ი.მ.). თუ კოდი არ გაქვს, აირჩიე „ფიზიკური პირი“.'; return; }
   if(o.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)){ msg.textContent='ელფოსტის ფორმატი არასწორია.'; return; }
   if(o.website&&!/^https?:\/\//i.test(o.website)) o.website='https://'+o.website;
-  for(const k of ['potential_volume','expected_revenue']) if(o[k]!==null&&!(o[k]>=0)){ msg.textContent='თანხა უნდა იყოს 0 ან მეტი.'; return; }
   const codeDup=o.id_code&&leads.find(l=>l.id!==editing.id&&l.id_code===o.id_code);
   if(codeDup){ msg.textContent='ეს საიდენტიფიკაციო კოდი უკვე რეგისტრირებულია: „'+leadTitle(codeDup)+'“, პასუხისმგებელი: '+nameOf(codeDup.owner)+'.'; return; }
   let step=null;
@@ -576,7 +570,7 @@ $('setForm').addEventListener('submit',async e=>{ e.preventDefault(); $('staleMs
   renderAll(); toast(changed.length?'შენახულია':'ცვლილება არ არის'); });
 
 // ===== ეტაპი 2: ცვლილებების ტექსტი =====
-const FL={company:'კომპანია',sector:'სფერო',segment:'ტიპი',website:'ვებგვერდი',company_size:'ზომა',country:'ქვეყანა',city:'ქალაქი',source:'წყარო',client_type:'იურ. ფორმა',id_code:'ს/კ',name:'სახელი',position:'თანამდებობა',phone:'ტელეფონი',email:'ელფოსტა',telegram:'Telegram',whatsapp:'WhatsApp',owner:'პასუხისმგებელი',priority:'პრიორიტეტი',potential_volume:'პოტ. ბრუნვა',expected_revenue:'მოსალ. შემოსავალი',current_exchange:'ბირჟა / კონკურენტი',needs:'საჭიროებები',objections:'წინააღმდეგობები',info:'კომენტარი',lost_reason:'დაკარგვის მიზეზი',stage:'ეტაპი',status:'სტატუსი',due_at:'ვადა',description:'აღწერა',assignee:'შემსრულებელი',type:'ტიპი',role:'როლი',active:'აქტიური',value:'მნიშვნელობა',lead_id:'კლიენტი',next_date:'თარიღი',next_time:'დრო',next_text:'შემდეგი ნაბიჯი'};
+const FL={company:'კომპანია',sector:'სფერო',segment:'ტიპი',website:'ვებგვერდი',company_size:'ზომა',country:'ქვეყანა',city:'ქალაქი',source:'წყარო',client_type:'იურ. ფორმა',id_code:'ს/კ',name:'სახელი',position:'თანამდებობა',phone:'ტელეფონი',email:'ელფოსტა',telegram:'Telegram',whatsapp:'WhatsApp',owner:'პასუხისმგებელი',priority:'პრიორიტეტი',current_exchange:'ბირჟა / კონკურენტი',needs:'საჭიროებები',objections:'წინააღმდეგობები',info:'კომენტარი',lost_reason:'დაკარგვის მიზეზი',stage:'ეტაპი',status:'სტატუსი',due_at:'ვადა',description:'აღწერა',assignee:'შემსრულებელი',type:'ტიპი',role:'როლი',active:'აქტიური',value:'მნიშვნელობა',lead_id:'კლიენტი',next_date:'თარიღი',next_time:'დრო',next_text:'შემდეგი ნაბიჯი'};
 function fmtVal(k,v){
   if(v===null||v===undefined||v==='') return '—';
   if(k==='owner'||k==='assignee') return nameOf(v);
@@ -584,7 +578,6 @@ function fmtVal(k,v){
   if(k==='priority') return PRIO[v]||TP[v]||v;
   if(k==='status') return TS[v]||v;
   if(k==='due_at') return fDT(v);
-  if(k==='potential_volume'||k==='expected_revenue') return usd(v);
   if(k==='role') return v==='admin'?'ადმინისტრატორი':'მენეჯერი';
   if(k==='active') return v?'კი':'არა';
   if(k==='client_type') return v==='person'?'ფიზიკური პირი':'ბიზნესი';
@@ -673,7 +666,7 @@ function renderTeam(){
   T.onTime=T.doneFU?T.onTimeN/T.doneFU:null; T.conv=(T.won+T.lost)?T.won/(T.won+T.lost):null;
   const lbl={week:'მიმდინარე კვირა',month:'მიმდინარე თვე',quarter:'მიმდინარე კვარტალი',year:'მიმდინარე წელი',custom:'არჩეული პერიოდი'}[tPeriod];
   $('teamSub').textContent=lbl+' · '+fDate(r[0])+' – '+fDate(new Date(r[1]-1));
-  $('teamNote').innerHTML=(canSeeAll()?'':'ხედავ მხოლოდ შენს შედეგებს და გუნდის ჯამს. სხვების შედეგების ჩვენებას ადმინისტრატორი რთავს პარამეტრებში. ')+'სავაჭრო ბრუნვა, შემოსავალი და თვის მიზნის შესრულება ეტაპ 3-ში დაემატება.';
+  $('teamNote').innerHTML=(canSeeAll()?'':'ხედავ მხოლოდ შენს შედეგებს და გუნდის ჯამს. სხვების შედეგების ჩვენებას ადმინისტრატორი რთავს პარამეტრებში. ')+'';
   const cell=(k,v)=>k==='onTime'||k==='conv'?pct(v):v;
   $('perfTbl').innerHTML='<thead><tr><th>თანამშრომელი</th>'+METRICS.map(x=>`<th class="num" title="${esc(x.h)}">${esc(x.l)}</th>`).join('')+'</tr></thead><tbody>'+
     vis.map(x=>{ const has=x.s.won+x.s.meetings+x.s.activities+x.s.doneFU>0, show=canSeeAll()&&has; return `<tr><td class="t"><span class="rank${show&&x.rank<=3?' r'+x.rank:''}">${show?x.rank:'·'}</span>${esc(x.m.name)}</td>`+METRICS.map(mt=>`<td class="num${mt.k==='overdue'&&x.s.overdue?' late':''}">${cell(mt.k,x.s[mt.k])}</td>`).join('')+'</tr>'; }).join('')+
@@ -757,11 +750,11 @@ $('xlsBtn').addEventListener('click',async()=>{
   const list=filteredLeads(); if(!list.length){ toast('ექსპორტისთვის ჩანაწერი არ არის'); return; }
   const btn=$('xlsBtn'); btn.disabled=true;
   try{ const X=await loadXLSX();
-    const H=['კომპანია','სფერო','ტიპი','ვებგვერდი','ქვეყანა','ქალაქი','ზომა','წყარო','იურ. ფორმა','ს/კ','საკონტაქტო პირი','თანამდებობა','ტელეფონი','ელფოსტა','Telegram','WhatsApp','პასუხისმგებელი','პრიორიტეტი','ეტაპი','სტატუსი','დღე ეტაპზე','პოტ. ბრუნვა USD/თვე','მოსალ. შემოსავალი USD/თვე','ბირჟა / კონკურენტი','საჭიროებები','წინააღმდეგობები','კომენტარი','დაკარგვის მიზეზი','შემდეგი ნაბიჯი','შემდეგი ნაბიჯის თარიღი','ბოლო აქტივობა','შეიქმნა'];
+    const H=['კომპანია','სფერო','ტიპი','ვებგვერდი','ქვეყანა','ქალაქი','ზომა','წყარო','იურ. ფორმა','ს/კ','საკონტაქტო პირი','თანამდებობა','ტელეფონი','ელფოსტა','Telegram','WhatsApp','პასუხისმგებელი','პრიორიტეტი','ეტაპი','სტატუსი','დღე ეტაპზე','ბირჟა / კონკურენტი','საჭიროებები','წინააღმდეგობები','კომენტარი','დაკარგვის მიზეზი','შემდეგი ნაბიჯი','შემდეგი ნაბიჯის თარიღი','ბოლო აქტივობა','შეიქმნა'];
     const d=v=>v?new Date(v):null;
-    const rows=[H,...list.map(l=>{ const n=nextStep(l); return [l.company||'',l.sector||'',l.segment,l.website||'',l.country||'',l.city||'',l.company_size||'',l.source||'',l.client_type==='person'?'ფიზიკური პირი':'ბიზნესი',l.id_code||'',l.name||'',l.position||'',l.phone||'',l.email||'',l.telegram||'',l.whatsapp||'',nameOf(l.owner),PRIO[l.priority],SM[l.stage].l,statusLabel(statusOf(l)),daysSince(l.stage_changed_at),l.potential_volume??null,l.expected_revenue??null,l.current_exchange||'',l.needs||'',l.objections||'',l.info||'',l.lost_reason||'',n?TT[n.type]+': '+n.description:'',n?d(n.due_at):null,d(lastTouch(l)),d(l.created_at)]; })];
+    const rows=[H,...list.map(l=>{ const n=nextStep(l); return [l.company||'',l.sector||'',l.segment,l.website||'',l.country||'',l.city||'',l.company_size||'',l.source||'',l.client_type==='person'?'ფიზიკური პირი':'ბიზნესი',l.id_code||'',l.name||'',l.position||'',l.phone||'',l.email||'',l.telegram||'',l.whatsapp||'',nameOf(l.owner),PRIO[l.priority],SM[l.stage].l,statusLabel(statusOf(l)),daysSince(l.stage_changed_at),l.current_exchange||'',l.needs||'',l.objections||'',l.info||'',l.lost_reason||'',n?TT[n.type]+': '+n.description:'',n?d(n.due_at):null,d(lastTouch(l)),d(l.created_at)]; })];
     const ws=X.utils.aoa_to_sheet(rows,{cellDates:true,dateNF:'dd/mm/yyyy hh:mm'});
-    ws['!cols']=H.map((h,i)=>({wch:[0,10].includes(i)?24:[24,25,26].includes(i)?36:16}));
+    ws['!cols']=H.map((h,i)=>({wch:[0,10].includes(i)?24:[22,23,24].includes(i)?36:16}));
     ws['!autofilter']={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:H.length-1}})};
     const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,'კლიენტები');
     const buf=X.write(wb,{bookType:'xlsx',type:'array'});

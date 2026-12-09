@@ -55,7 +55,6 @@
       <a href="#pipeline" data-v="pipeline">გაყიდვების პროცესი</a>
       <a href="#tasks" data-v="tasks">დავალებები და Follow-up <span class="badge" id="taskBadge" hidden></span></a>
       <a href="#team" data-v="team">გუნდის შედეგები</a>
-      <a class="soon" title="ეტაპი 3">შემოსავალი და საკომისიოები <i>მალე</i></a>
       <a href="#activity" data-v="activity">აქტივობების ისტორია</a>
       <a class="soon" title="ეტაპი 4">ანგარიშები <i>მალე</i></a>
       <a href="#settings" data-v="settings" id="navSettings">პარამეტრები და მომხმარებლები</a>
@@ -85,7 +84,6 @@
         </div>
       </header>
       <div class="kpis" id="kpis"></div>
-      <p class="note">ფაქტობრივი სავაჭრო ბრუნვა, მიღებული შემოსავალი და თვის მიზნები ეტაპ 3-ში დაემატება (ტრანზაქციების აღრიცხვით). აქ ნაჩვენები თანხები ლიდების ბარათებში შეყვანილი <b>სავარაუდო</b> მაჩვენებლებია.</p>
       <div class="grid2">
         <div class="card"><h2>გაყიდვების პროცესი ეტაპების მიხედვით</h2><div id="dPipe"></div></div>
         <div class="card"><h2>თანამშრომლების მიხედვით <span class="muted sm" id="dTeamPeriod"></span></h2><div class="scroll"><table class="tbl" id="dTeam"></table></div></div>
@@ -252,8 +250,6 @@
         <fieldset><legend>გაყიდვები</legend>
           <label>პასუხისმგებელი<select data-f="owner" id="pOwner"></select></label>
           <label>პრიორიტეტი<select data-f="priority"><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select></label>
-          <label>პოტენციური ბრუნვა (USD / თვე)<input data-f="potential_volume" type="number" min="0" step="1" inputmode="decimal"></label>
-          <label>მოსალოდნელი შემოსავალი (USD / თვე)<input data-f="expected_revenue" type="number" min="0" step="1" inputmode="decimal"></label>
           <label class="full">მიმდინარე ბირჟა / კონკურენტი<input data-f="current_exchange" maxlength="120"></label>
           <label class="full">ძირითადი საჭიროებები<textarea data-f="needs" maxlength="2000" rows="2"></textarea></label>
           <label class="full">ძირითადი წინააღმდეგობები<textarea data-f="objections" maxlength="2000" rows="2"></textarea></label>
