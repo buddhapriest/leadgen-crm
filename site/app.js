@@ -55,10 +55,10 @@ function showErr(t){ const el=$('errbar'); el.textContent=t||''; el.hidden=!t; }
 
 // ===== მდგომარეობა =====
 let sb=null, me=null, meEmail='', started=false, chan=null;
-let team={}, settings={stale_days:14}, leads=[], tasks=[], notes=[], hist=[];
+let team={}, settings={stale_days:14,stuck_days:21,meeting_reminder_hours:2,task_due_hours:24,show_team_ranking:false}, leads=[], tasks=[], notes=[], hist=[], audit=[], notifs=[];
 let view='dashboard', period='month', editing=null, taskTab='today', leadSort={k:'next',dir:1};
 const isAdmin = () => !!(team[me] && team[me].role==='admin' && team[me].active);
-const nameOf = uid => (team[uid] && team[uid].name) || 'უცნობი';
+const nameOf = uid => uid ? ((team[uid] && team[uid].name) || 'უცნობი') : 'სისტემა';
 const canEdit = l => !!l && (isAdmin() || l.owner===me);
 const canEditTask = t => isAdmin() || t.assignee===me;
 const activeMembers = () => Object.values(team).filter(m=>m.active).sort((a,b)=>a.name.localeCompare(b.name,'ka'));
@@ -117,8 +117,10 @@ async function loadTable(t){
   else if(t==='tasks'){ tasks=await q(sb.from('tasks').select('*').order('due_at')); }
   else if(t==='notes'){ notes=await q(sb.from('notes').select('*').order('created_at',{ascending:false}).limit(3000)); }
   else if(t==='stage_history'){ hist=await q(sb.from('stage_history').select('*').order('changed_at',{ascending:false}).limit(5000)); }
+  else if(t==='audit_log'){ audit=await q(sb.from('audit_log').select('*').order('at',{ascending:false}).limit(3000)); }
+  else if(t==='notifications'){ notifs=await q(sb.from('notifications').select('*').eq('user_id',me).order('created_at',{ascending:false}).limit(200)); }
 }
-const TABLES=['team','settings','leads','tasks','notes','stage_history'];
+const TABLES=['team','settings','leads','tasks','notes','stage_history','audit_log','notifications'];
 const pending=new Set(); let pendTimer=null;
 function queueReload(t){ pending.add(t); clearTimeout(pendTimer); pendTimer=setTimeout(async()=>{
   const ts=[...pending]; pending.clear();
@@ -137,15 +139,15 @@ async function startApp(){
   catch(e){ showErr('მონაცემები ვერ ჩაიტვირთა: '+(e.message||e)); }
   $('loadbar').hidden=true;
   chan=sb.channel('crm');
-  for(const t of TABLES) chan.on('postgres_changes',{event:'*',schema:'public',table:t},()=>queueReload(t));
+  for(const t of TABLES) chan.on('postgres_changes',{event:'*',schema:'public',table:t},p=>{ if(t==='notifications'&&p.eventType==='INSERT') browserNotify(p.new); queueReload(t); });
   chan.subscribe();
   route();
 }
-function stopApp(){ started=false; if(chan){ sb.removeChannel(chan); chan=null; } leads=[];tasks=[];notes=[];hist=[];team={}; closeDrawer(); }
+function stopApp(){ started=false; if(chan){ sb.removeChannel(chan); chan=null; } leads=[];tasks=[];notes=[];hist=[];audit=[];notifs=[];team={}; closeDrawer(); $('npanel').hidden=true; }
 
 // ===== ნავიგაცია =====
-const VIEWS=['dashboard','leads','pipeline','tasks','settings'];
-const TITLES={dashboard:'Dashboard',leads:'ლიდები და კლიენტები',pipeline:'გაყიდვების პროცესი',tasks:'დავალებები',settings:'პარამეტრები'};
+const VIEWS=['dashboard','leads','pipeline','tasks','team','activity','settings'];
+const TITLES={dashboard:'Dashboard',leads:'ლიდები და კლიენტები',pipeline:'გაყიდვების პროცესი',tasks:'დავალებები',team:'გუნდის შედეგები',activity:'აქტივობების ისტორია',settings:'პარამეტრები'};
 function route(){
   let v=location.hash.slice(1).split('?')[0]; if(!VIEWS.includes(v)) v='dashboard';
   if(v==='settings' && !isAdmin()) v='dashboard';
@@ -162,7 +164,8 @@ function renderAll(fromRealtime){
   const mine=tasks.filter(t=>t.assignee===me&&(t.status==='open'||t.status==='waiting')&&new Date(t.due_at)<startOfDay(Date.now()+DAY));
   $('taskBadge').textContent=mine.length; $('taskBadge').hidden=!mine.length;
   fillSelects();
-  ({dashboard:renderDashboard,leads:renderLeads,pipeline:renderPipeline,tasks:renderTasks,settings:renderSettings})[view]();
+  renderBell();
+  ({dashboard:renderDashboard,leads:renderLeads,pipeline:renderPipeline,tasks:renderTasks,team:renderTeam,activity:renderActivity,settings:renderSettings})[view]();
   if(editing && !$('drawer').hidden){ const fresh=editing.id&&leadById(editing.id); if(editing.id && !fresh){ closeDrawer(); toast('ეს კლიენტი წაიშალა'); } else { if(fresh) editing=fresh; fillMeta(); renderSide(); } }
 }
 
@@ -478,6 +481,7 @@ function renderSide(){
     ...notes.filter(n=>n.lead_id===l.id).map(n=>({at:n.created_at,c:'var(--pri)',h:ACT[n.type]+' · '+nameOf(n.owner),b:n.text,n:n.next_action})),
     ...hist.filter(h=>h.lead_id===l.id).map(h=>({at:h.changed_at,c:(SM[h.to_stage]||{}).c,h:(h.from_stage?'ეტაპი: '+(SM[h.from_stage]||{l:h.from_stage}).l+' → '+(SM[h.to_stage]||{}).l:'ლიდი შეიქმნა: '+(SM[h.to_stage]||{}).l)+' · '+nameOf(h.changed_by),b:h.comment&&h.comment!=='ლიდი შეიქმნა'?h.comment:''})),
     ...tasks.filter(t=>t.lead_id===l.id&&t.status==='done').map(t=>({at:t.completed_at||t.updated_at,c:'var(--ok)',h:'დავალება შესრულდა · '+TT[t.type]+' · '+nameOf(t.assignee),b:t.description})),
+    ...audit.filter(a=>a.entity==='lead'&&a.lead_id===l.id&&(a.action==='reassign'||a.action==='update')).map(a=>({at:a.at,c:'var(--mut)',h:(a.action==='reassign'?'გადაბარება':'ინფორმაცია განახლდა')+' · '+nameOf(a.actor),b:diffText(a.changes)})),
   ].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   $('pTimeline').innerHTML=ev.map(e=>`<div class="ev" style="--c:${e.c}"><div class="h">${fDT(e.at)} · ${esc(e.h)}</div>${e.b?`<div class="b">${esc(e.b)}</div>`:''}${e.n?`<div class="n">შემდეგი: ${esc(e.n)}</div>`:''}</div>`).join('')||'<div class="empty">ისტორია ჯერ ცარიელია.</div>';
 }
@@ -549,7 +553,8 @@ async function renderSettings(){
       <td><select data-k="role" ${m.user_id===me?'disabled':''}>${opt('manager','გაყიდვების მენეჯერი',m.role==='manager')}${opt('admin','ადმინისტრატორი',m.role==='admin')}</select></td>
       <td><input type="checkbox" data-k="active" ${m.active?'checked':''} ${m.user_id===me?'disabled':''} style="width:20px;min-height:0" aria-label="აქტიური"></td>
       <td class="num">${leads.filter(l=>l.owner===m.user_id).length}</td><td><button class="btn sm" data-save type="button">შენახვა</button></td></tr>`).join('')+'</tbody>';
-  $('staleDays').value=staleDays();
+  $('sStale').value=staleDays(); $('sStuck').value=Number(settings.stuck_days)||21; $('sMeet').value=Number(settings.meeting_reminder_hours)||2; $('sDue').value=Number(settings.task_due_hours)||24;
+  $('sRank').checked=settings.show_team_ranking===true||settings.show_team_ranking==='true';
   const {data,error}=await sb.rpc('admin_unlinked_users');
   $('amUser').innerHTML=error?opt('','ვერ ჩაიტვირთა'):(data.length?data.map(u=>opt(u.user_id,u.email)).join(''):opt('','თავისუფალი ანგარიში არ არის'));
 }
@@ -562,10 +567,187 @@ $('addMemberForm').addEventListener('submit',async e=>{ e.preventDefault(); $('a
   const u=$('amUser').value, name=$('amName').value.trim(); if(!u){ $('amMsg').textContent='აირჩიე ანგარიში.'; return; } if(name.length<2){ $('amMsg').textContent='ჩაწერე სახელი.'; return; }
   const {error}=await sb.from('team').insert({user_id:u,name,role:$('amRole').value}); if(error){ $('amMsg').textContent='ვერ დაემატა: '+error.message; return; }
   $('amName').value=''; await loadTable('team'); renderAll(); toast(name+' დაემატა გუნდს'); });
-$('staleForm').addEventListener('submit',async e=>{ e.preventDefault(); const v=Math.round(Number($('staleDays').value));
-  if(!(v>=1&&v<=365)){ $('staleMsg').textContent='1-დან 365-მდე.'; return; }
-  const {error}=await sb.from('settings').upsert({key:'stale_days',value:v}); if(error){ $('staleMsg').textContent='ვერ შეინახა: '+error.message; return; }
-  settings.stale_days=v; $('staleMsg').textContent=''; renderAll(); toast('შენახულია'); });
+$('setForm').addEventListener('submit',async e=>{ e.preventDefault(); $('staleMsg').textContent='';
+  const rows=[{key:'stale_days',value:Math.round(Number($('sStale').value))},{key:'stuck_days',value:Math.round(Number($('sStuck').value))},
+    {key:'meeting_reminder_hours',value:Number($('sMeet').value)},{key:'task_due_hours',value:Math.round(Number($('sDue').value))},{key:'show_team_ranking',value:$('sRank').checked}];
+  if(rows.slice(0,4).some(r=>!(r.value>0))){ $('staleMsg').textContent='ყველა რიცხვი 0-ზე მეტი უნდა იყოს.'; return; }
+  const changed=rows.filter(r=>JSON.stringify(settings[r.key])!==JSON.stringify(r.value));
+  for(const r of changed){ const {error}=await sb.from('settings').upsert(r); if(error){ $('staleMsg').textContent='ვერ შეინახა: '+error.message; return; } settings[r.key]=r.value; }
+  renderAll(); toast(changed.length?'შენახულია':'ცვლილება არ არის'); });
+
+// ===== ეტაპი 2: ცვლილებების ტექსტი =====
+const FL={company:'კომპანია',sector:'სფერო',segment:'ტიპი',website:'ვებგვერდი',company_size:'ზომა',country:'ქვეყანა',city:'ქალაქი',source:'წყარო',client_type:'იურ. ფორმა',id_code:'ს/კ',name:'სახელი',position:'თანამდებობა',phone:'ტელეფონი',email:'ელფოსტა',telegram:'Telegram',whatsapp:'WhatsApp',owner:'პასუხისმგებელი',priority:'პრიორიტეტი',potential_volume:'პოტ. ბრუნვა',expected_revenue:'მოსალ. შემოსავალი',current_exchange:'ბირჟა / კონკურენტი',needs:'საჭიროებები',objections:'წინააღმდეგობები',info:'კომენტარი',lost_reason:'დაკარგვის მიზეზი',stage:'ეტაპი',status:'სტატუსი',due_at:'ვადა',description:'აღწერა',assignee:'შემსრულებელი',type:'ტიპი',role:'როლი',active:'აქტიური',value:'მნიშვნელობა',lead_id:'კლიენტი',next_date:'თარიღი',next_time:'დრო',next_text:'შემდეგი ნაბიჯი'};
+function fmtVal(k,v){
+  if(v===null||v===undefined||v==='') return '—';
+  if(k==='owner'||k==='assignee') return nameOf(v);
+  if(k==='stage') return (SM[v]||{l:v}).l;
+  if(k==='priority') return PRIO[v]||TP[v]||v;
+  if(k==='status') return TS[v]||v;
+  if(k==='due_at') return fDT(v);
+  if(k==='potential_volume'||k==='expected_revenue') return usd(v);
+  if(k==='role') return v==='admin'?'ადმინისტრატორი':'მენეჯერი';
+  if(k==='active') return v?'კი':'არა';
+  if(k==='client_type') return v==='person'?'ფიზიკური პირი':'ბიზნესი';
+  if(k==='lead_id'){ const l=leadById(v); return l?leadTitle(l):'—'; }
+  const t=typeof v==='object'?JSON.stringify(v):String(v); return t.length>60?t.slice(0,60)+'…':t;
+}
+function diffText(ch){ if(!ch) return ''; return Object.entries(ch).filter(([k])=>!['id','created_at','created_by','updated_at'].includes(k)).map(([k,[a,b]])=>(FL[k]||k)+': '+fmtVal(k,a)+' → '+fmtVal(k,b)).join('\n'); }
+
+// ===== შეტყობინებები =====
+const NCOLOR={assigned:'var(--pri)',reassigned:'var(--mut)',stage:'#9b5cff',task:'var(--pri)',overdue:'var(--bad)',meeting:'var(--ok)',due:'var(--acc)',stale:'var(--acc)',stuck:'var(--acc)'};
+function renderBell(){
+  const n=notifs.filter(x=>!x.read_at).length;
+  for(const id of ['bellBadge','bellBadge2']){ $(id).textContent=n>99?'99+':n; $(id).hidden=!n; }
+  document.title=(n?'('+n+') ':'')+'LeadGen CRM';
+  if(!$('npanel').hidden) renderNotifs();
+}
+function renderNotifs(){
+  $('nList').innerHTML=notifs.map(x=>`<div class="ni${x.read_at?'':' unread'}" data-n="${esc(x.id)}" tabindex="0"><span class="u" style="${x.read_at?'':'background:'+(NCOLOR[x.kind]||'var(--pri)')}"></span><div><div class="t">${esc(x.title)}</div>${x.body?`<div class="s">${esc(x.body)}</div>`:''}<div class="s">${fDT(x.created_at)}</div></div></div>`).join('')||'<div class="empty">შეტყობინებები არ არის.</div>';
+  $('nBrowser').hidden=!('Notification' in window)||Notification.permission==='granted';
+  if('Notification' in window&&Notification.permission==='denied'){ $('nBrowser').hidden=false; $('nBrowser').textContent='ბრაუზერის შეტყობინებები დაბლოკილია ბრაუზერის პარამეტრებში'; $('nBrowser').disabled=true; }
+}
+function toggleNotifs(){ const p=$('npanel'); p.hidden=!p.hidden; if(!p.hidden){ renderNotifs(); $('side').classList.remove('open'); } }
+$('bellBtn').addEventListener('click',toggleNotifs); $('bellBtn2').addEventListener('click',toggleNotifs);
+$('nClose').addEventListener('click',()=>$('npanel').hidden=true);
+document.addEventListener('click',e=>{ const p=$('npanel'); if(!p.hidden&&!p.contains(e.target)&&!e.target.closest('.bell')) p.hidden=true; });
+async function markRead(id){ const x=notifs.find(n=>n.id===id); if(!x||x.read_at) return; x.read_at=new Date().toISOString(); renderBell();
+  const {error}=await sb.from('notifications').update({read_at:x.read_at}).eq('id',id); if(error){ x.read_at=null; renderBell(); } }
+$('nList').addEventListener('click',e=>{ const r=e.target.closest('[data-n]'); if(!r) return; const x=notifs.find(n=>n.id===r.dataset.n); if(!x) return;
+  markRead(x.id); $('npanel').hidden=true; if(x.lead_id&&leadById(x.lead_id)) openLead(x.lead_id); else if(x.task_id){ const t=tasks.find(t=>t.id===x.task_id); if(t) openTask(t,{}); } });
+$('nList').addEventListener('keydown',e=>{ if(e.key==='Enter') e.target.click(); });
+$('nAll').addEventListener('click',async()=>{ const {error}=await sb.rpc('mark_all_read'); if(error){ toast('ვერ მოინიშნა: '+error.message); return; } const t=new Date().toISOString(); notifs.forEach(n=>n.read_at=n.read_at||t); renderBell(); });
+$('nBrowser').addEventListener('click',async()=>{ if(!('Notification' in window)) return; try{ const p=await Notification.requestPermission(); if(p==='granted') toast('ბრაუზერის შეტყობინებები ჩაირთო'); renderNotifs(); }catch(e){ toast('ამ ბრაუზერში ვერ ჩაირთო'); } });
+function browserNotify(x){
+  if(!x||x.user_id!==me||!('Notification' in window)||Notification.permission!=='granted'||document.visibilityState==='visible') return;
+  try{ const n=new Notification(x.title,{body:x.body||'',tag:x.id}); n.onclick=()=>{ window.focus(); if(x.lead_id) openLead(x.lead_id); n.close(); }; }catch(e){}
+}
+
+// ===== გუნდის შედეგები =====
+let tPeriod='month';
+function teamRange(){
+  const now=new Date(); let a,b;
+  if(tPeriod==='week'){ a=startOfDay(now); a.setDate(a.getDate()-((a.getDay()+6)%7)); b=new Date(a); b.setDate(b.getDate()+7); }
+  else if(tPeriod==='month'){ a=new Date(now.getFullYear(),now.getMonth(),1); b=new Date(now.getFullYear(),now.getMonth()+1,1); }
+  else if(tPeriod==='quarter'){ const qm=Math.floor(now.getMonth()/3)*3; a=new Date(now.getFullYear(),qm,1); b=new Date(now.getFullYear(),qm+3,1); }
+  else if(tPeriod==='year'){ a=new Date(now.getFullYear(),0,1); b=new Date(now.getFullYear()+1,0,1); }
+  else { a=$('tFrom').value?new Date($('tFrom').value+'T00:00'):new Date(2000,0,1); b=$('tTo').value?new Date(new Date($('tTo').value+'T00:00').getTime()+DAY):new Date(2100,0,1); }
+  return [a,b];
+}
+$('tPeriod').addEventListener('click',e=>{ const b=e.target.closest('button[data-p]'); if(!b) return; tPeriod=b.dataset.p;
+  document.querySelectorAll('#tPeriod button').forEach(x=>x.classList.toggle('on',x===b)); $('tFrom').value=''; $('tTo').value=''; renderTeam(); });
+for(const id of ['tFrom','tTo']) $(id).addEventListener('change',()=>{ tPeriod='custom'; document.querySelectorAll('#tPeriod button').forEach(x=>x.classList.remove('on')); renderTeam(); });
+
+const METRICS=[
+  {k:'assigned',l:'მინიჭებული ლიდები',h:'ახლა მასზე მიბმული ყველა ლიდი (პერიოდზე არ არის დამოკიდებული).'},
+  {k:'newLeads',l:'მოზიდული ლიდები',h:'პერიოდში მის მიერ შექმნილი ლიდები.',trend:1},
+  {k:'meetings',l:'ჩატარებული შეხვედრები',h:'პერიოდში დაფიქსირებული „შეხვედრის“ ტიპის აქტივობები.',trend:1},
+  {k:'activities',l:'აქტივობები',h:'პერიოდში დამატებული ყველა აქტივობა (ზარი, შეხვედრა, ელფოსტა და ა.შ.).',trend:1},
+  {k:'won',l:'მოზიდული კლიენტები',h:'პერიოდში „პირველ ტრანზაქციაზე“ ან „აქტიურ კლიენტზე“ გადასული ლიდები, რომლებიც ახლა მასზეა მიბმული.',trend:1},
+  {k:'active',l:'აქტიური კლიენტები',h:'ახლა მასზე მიბმული კლიენტები ეტაპზე „პირველი ტრანზაქცია“ ან „აქტიური კლიენტი“.'},
+  {k:'lost',l:'დაკარგული',h:'პერიოდში „დაკარგულზე“ გადასული მისი ლიდები.'},
+  {k:'doneFU',l:'შესრულებული Follow-up-ები',h:'პერიოდში დასრულებული მისი დავალებები.',trend:1},
+  {k:'onTime',l:'ვადაში შესრულება',h:'პერიოდში დასრულებული დავალებებიდან ვადაში (ვადამდე ან ვადის მომენტში) შესრულებულის წილი.'},
+  {k:'overdue',l:'ვადაგადაცილებული ახლა',h:'მისი ღია დავალებები, რომლებსაც ვადა გაუვიდა (მიმდინარე მდგომარეობა).'},
+  {k:'conv',l:'კონვერსია',h:'მოზიდული ÷ (მოზიდული + დაკარგული) პერიოდში.'},
+];
+function memberStats(uid,r){
+  const now=new Date(), ml=leads.filter(l=>l.owner===uid), mn=notes.filter(n=>n.owner===uid&&inR(n.created_at,r));
+  const done=tasks.filter(t=>t.assignee===uid&&t.status==='done'&&inR(t.completed_at,r));
+  const won=wonIn(r,uid).size, lost=lostIn(r,uid).size;
+  return {assigned:ml.length, newLeads:leads.filter(l=>(l.created_by||l.owner)===uid&&inR(l.created_at,r)).length,
+    meetings:mn.filter(n=>n.type==='meeting').length, activities:mn.length, won, active:ml.filter(l=>WON.includes(l.stage)).length, lost,
+    doneFU:done.length, onTimeN:done.filter(t=>new Date(t.completed_at)<=new Date(t.due_at)).length,
+    onTime:done.length?done.filter(t=>new Date(t.completed_at)<=new Date(t.due_at)).length/done.length:null,
+    overdue:tasks.filter(t=>t.assignee===uid&&(t.status==='open'||t.status==='waiting')&&new Date(t.due_at)<now).length,
+    conv:(won+lost)?won/(won+lost):null};
+}
+const pct=v=>v===null||v===undefined?'—':Math.round(v*100)+'%';
+const canSeeAll=()=>isAdmin()||settings.show_team_ranking===true||settings.show_team_ranking==='true';
+function renderTeam(){
+  const r=teamRange(), all=activeMembers();
+  const rows=all.map(m=>({m,s:memberStats(m.user_id,r)}));
+  rows.sort((a,b)=>b.s.won-a.s.won||b.s.meetings-a.s.meetings||b.s.activities-a.s.activities||b.s.doneFU-a.s.doneFU);
+  rows.forEach((x,i)=>x.rank=i+1);
+  const vis=canSeeAll()?rows:rows.filter(x=>x.m.user_id===me);
+  const T={}; for(const k of ['assigned','newLeads','meetings','activities','won','active','lost','doneFU','onTimeN','overdue']) T[k]=sum(rows,x=>x.s[k]);
+  T.onTime=T.doneFU?T.onTimeN/T.doneFU:null; T.conv=(T.won+T.lost)?T.won/(T.won+T.lost):null;
+  const lbl={week:'მიმდინარე კვირა',month:'მიმდინარე თვე',quarter:'მიმდინარე კვარტალი',year:'მიმდინარე წელი',custom:'არჩეული პერიოდი'}[tPeriod];
+  $('teamSub').textContent=lbl+' · '+fDate(r[0])+' – '+fDate(new Date(r[1]-1));
+  $('teamNote').innerHTML=(canSeeAll()?'':'ხედავ მხოლოდ შენს შედეგებს და გუნდის ჯამს. სხვების შედეგების ჩვენებას ადმინისტრატორი რთავს პარამეტრებში. ')+'სავაჭრო ბრუნვა, შემოსავალი და თვის მიზნის შესრულება ეტაპ 3-ში დაემატება.';
+  const cell=(k,v)=>k==='onTime'||k==='conv'?pct(v):v;
+  $('perfTbl').innerHTML='<thead><tr><th>თანამშრომელი</th>'+METRICS.map(x=>`<th class="num" title="${esc(x.h)}">${esc(x.l)}</th>`).join('')+'</tr></thead><tbody>'+
+    vis.map(x=>`<tr><td class="t"><span class="rank${canSeeAll()&&x.rank<=3?' r'+x.rank:''}">${canSeeAll()?x.rank:'·'}</span>${esc(x.m.name)}</td>`+METRICS.map(mt=>`<td class="num${mt.k==='overdue'&&x.s.overdue?' late':''}">${cell(mt.k,x.s[mt.k])}</td>`).join('')+'</tr>').join('')+
+    `<tr class="total"><td>გუნდი სულ</td>`+METRICS.map(mt=>`<td class="num">${cell(mt.k,T[mt.k])}</td>`).join('')+'</tr></tbody>';
+  $('perfHelp').innerHTML='<ul>'+METRICS.map(x=>`<li><b>${esc(x.l)}</b>: ${esc(x.h)}</li>`).join('')+'<li><b>რეიტინგი</b>: მოზიდული კლიენტები, შემდეგ შეხვედრები, აქტივობები და შესრულებული Follow-up-ები (ამ რიგით).</li></ul>';
+  // შედარება
+  const cm=$('cmpMetric'); if(!cm.options.length){ cm.innerHTML=METRICS.filter(x=>!['onTime','conv'].includes(x.k)).map(x=>opt(x.k,x.l,x.k==='won')).join(''); $('trendMetric').innerHTML=METRICS.filter(x=>x.trend).map(x=>opt(x.k,x.l,x.k==='activities')).join(''); }
+  const mk=cm.value, mx=Math.max(1,...vis.map(x=>x.s[mk]));
+  $('cmpBars').innerHTML=vis.length?vis.slice().sort((a,b)=>b.s[mk]-a.s[mk]).map((x,i)=>`<div class="bar"><span>${esc(x.m.name)}</span><div class="tr"><div class="fl" style="width:${x.s[mk]/mx*100}%;background:${PAL[i%PAL.length]}"></div></div><span class="n num">${x.s[mk]}</span><span></span></div>`).join(''):'<div class="empty">მონაცემები არ არის.</div>';
+  drawTrend(vis.map(x=>x.m));
+}
+$('cmpMetric').addEventListener('input',renderTeam);
+$('trendMetric').addEventListener('input',renderTeam);
+const PAL=['#2f6bff','#ff8a1f','#18a873','#9b5cff','#e5483e','#0bb4c8','#c056d6'];
+let trendMembers=[];
+function drawTrend(members){
+  if(members) trendMembers=members;
+  const svg=$('trendSvg'), W=svg.clientWidth, H=svg.clientHeight; if(!W) return;
+  const k=$('trendMetric').value||'activities', now=new Date(), months=[];
+  for(let i=5;i>=0;i--){ const a=new Date(now.getFullYear(),now.getMonth()-i,1), b=new Date(now.getFullYear(),now.getMonth()-i+1,1); months.push([a,b]); }
+  const MN=['იან','თებ','მარ','აპრ','მაი','ივნ','ივლ','აგვ','სექ','ოქტ','ნოე','დეკ'];
+  const series=trendMembers.map((m,i)=>({m,c:PAL[i%PAL.length],v:months.map(r=>memberStats(m.user_id,r)[k])}));
+  const max=Math.max(1,...series.flatMap(s=>s.v)), pl=34,pr=12,pt=12,pb=26, x=i=>pl+i*(W-pl-pr)/5, y=v=>pt+(H-pt-pb)*(1-v/max);
+  const ticks=[0,Math.round(max/2),max].filter((v,i,a)=>a.indexOf(v)===i);
+  let h=ticks.map(t=>`<line x1="${pl}" x2="${W-pr}" y1="${y(t)}" y2="${y(t)}" stroke="currentColor" opacity=".12"/><text x="${pl-6}" y="${y(t)+4}" text-anchor="end" font-size="11" fill="currentColor" opacity=".6">${t}</text>`).join('');
+  h+=months.map((r,i)=>`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="11" fill="currentColor" opacity=".6">${MN[r[0].getMonth()]}</text>`).join('');
+  h+=series.map(s=>`<polyline fill="none" stroke="${s.c}" stroke-width="2.5" points="${s.v.map((v,i)=>x(i)+','+y(v)).join(' ')}"/>`+s.v.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="3.5" fill="${s.c}"><title>${esc(s.m.name)}: ${v}</title></circle>`).join('')).join('');
+  svg.style.color='var(--ink)'; svg.innerHTML=h;
+  $('trendLegend').innerHTML=series.map(s=>`<span><i style="background:${s.c}"></i>${esc(s.m.name)}</span>`).join('');
+}
+new ResizeObserver(()=>{ if(view==='team') drawTrend(); }).observe($('trendFig'));
+
+// ===== აქტივობების ისტორია =====
+const AKINDS={comm:['კომუნიკაცია','var(--pri)'],stage:['ეტაპის ცვლილება','#9b5cff'],lead:['კლიენტის ინფორმაცია','var(--mut)'],reassign:['გადაბარება','var(--acc)'],task:['დავალებები','var(--ok)'],admin:['გუნდი და პარამეტრები','var(--ink)']};
+let actLimit=200;
+function activityEvents(){
+  const ev=[];
+  for(const n of notes) ev.push({at:n.created_at,who:n.owner,kind:'comm',lead:n.lead_id,txt:ACT[n.type]+': '+n.text,sub:n.next_action?'შემდეგი: '+n.next_action:''});
+  for(const h of hist) ev.push({at:h.changed_at,who:h.changed_by,kind:h.from_stage?'stage':'lead',lead:h.lead_id,txt:h.from_stage?'ეტაპი: '+(SM[h.from_stage]||{l:h.from_stage}).l+' → '+(SM[h.to_stage]||{l:h.to_stage}).l:'ლიდი შეიქმნა',sub:h.comment&&h.comment!=='ლიდი შეიქმნა'?h.comment:''});
+  for(const a of audit){
+    if(a.entity==='lead'){ if(a.action==='create'||a.action==='stage') continue;
+      if(a.action==='reassign') ev.push({at:a.at,who:a.actor,kind:'reassign',lead:a.lead_id,txt:'გადაბარება: '+fmtVal('owner',a.changes.owner[0])+' → '+fmtVal('owner',a.changes.owner[1]),title:a.summary});
+      else if(a.action==='update') ev.push({at:a.at,who:a.actor,kind:'lead',lead:a.lead_id,txt:'ინფორმაცია განახლდა',sub:diffText(a.changes),title:a.summary});
+      else if(a.action==='delete') ev.push({at:a.at,who:a.actor,kind:'lead',lead:null,txt:'კლიენტი წაიშალა',title:a.summary}); }
+    else if(a.entity==='task'){
+      const c=a.changes||{};
+      const txt=a.action==='create'?'დავალება შეიქმნა: '+a.summary:a.action==='delete'?'დავალება წაიშალა: '+a.summary:c.status?'დავალება „'+a.summary+'“: '+fmtVal('status',c.status[0])+' → '+fmtVal('status',c.status[1]):'დავალება განახლდა: '+a.summary;
+      ev.push({at:a.at,who:a.actor,kind:'task',lead:a.lead_id,txt,sub:a.action==='update'?diffText(Object.fromEntries(Object.entries(c).filter(([k])=>k!=='status'))):''}); }
+    else { const SL={stale_days:'უმოძრაობის ზღვარი (დღე)',stuck_days:'გაჩერების ზღვარი (დღე)',meeting_reminder_hours:'შეხვედრის შეხსენება (საათი)',task_due_hours:'დავალების შეხსენება (საათი)',show_team_ranking:'მენეჯერები ხედავენ ერთმანეთის შედეგებს'};
+      ev.push({at:a.at,who:a.actor,kind:'admin',lead:null,txt:(a.entity==='team'?'გუნდი: ':'პარამეტრი: ')+(a.action==='create'?'დაემატა ':'შეიცვალა ')+(a.entity==='team'?(a.summary||''):(SL[a.summary]||a.summary||'')),sub:a.action==='update'?diffText(a.changes):''}); }
+  }
+  return ev.sort((x,y)=>String(y.at).localeCompare(String(x.at)));
+}
+function renderActivity(){
+  const keep=(id,html)=>{ const v=$(id).value; $(id).innerHTML=html; $(id).value=v||''; };
+  keep('aWho',opt('','ყველა თანამშრომელი')+Object.values(team).sort((a,b)=>a.name.localeCompare(b.name,'ka')).map(m=>opt(m.user_id,m.name)).join(''));
+  keep('aKind',opt('','ყველა ტიპი')+Object.entries(AKINDS).map(([k,[l]])=>opt(k,l)).join(''));
+  const who=$('aWho').value, kind=$('aKind').value, days=Number($('aRange').value), qv=$('aQ').value.trim().toLowerCase();
+  const from=days?startOfDay(Date.now()-(days-1)*DAY):null;
+  const list=activityEvents().filter(e=>(!who||e.who===who)&&(!kind||e.kind===kind)&&(!from||new Date(e.at)>=from)&&
+    (!qv||[e.txt,e.sub,e.title,e.lead&&leadById(e.lead)?leadTitle(leadById(e.lead)):''].some(v=>String(v||'').toLowerCase().includes(qv))));
+  $('actSub').textContent=list.length+' მოვლენა';
+  let html='', day='';
+  for(const e of list.slice(0,actLimit)){
+    const d=fDate(e.at); if(d!==day){ day=d; html+=`<div class="aday">${d===fDate(new Date())?'დღეს · ':''}${d}</div>`; }
+    const l=e.lead&&leadById(e.lead), t=l?leadTitle(l):(e.title||'');
+    html+=`<div class="arow"><span class="tm">${fTime(e.at)}</span><span class="dt" style="--c:${AKINDS[e.kind][1]}"></span><div><div>${t?`<span class="${l?'lk':''}" ${l?`data-lead="${esc(l.id)}"`:''}>${esc(t)}</span> · `:''}${esc(e.txt)}</div>${e.sub?`<div class="df">${esc(e.sub).replace(/\n/g,'<br>')}</div>`:''}<div class="who">${esc(nameOf(e.who))} · ${esc(AKINDS[e.kind][0])}</div></div></div>`;
+  }
+  $('actList').innerHTML=html; $('actEmpty').hidden=!!list.length; $('actEmpty').textContent='ამ ფილტრით მოვლენა არ არის.';
+  $('actMore').hidden=list.length<=actLimit;
+}
+for(const id of ['aQ','aWho','aKind','aRange']) $(id).addEventListener('input',()=>{ actLimit=200; renderActivity(); });
+$('actMore').addEventListener('click',()=>{ actLimit+=200; renderActivity(); });
+$('actList').addEventListener('click',e=>{ const l=e.target.closest('[data-lead]'); if(l) openLead(l.dataset.lead); });
 
 // ===== Excel ექსპორტი =====
 let XLSXp=null;

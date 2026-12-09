@@ -48,15 +48,15 @@
 <!-- აპლიკაცია -->
 <div class="app" id="appView" hidden>
   <aside class="side" id="side">
-    <div class="brand"><span class="logo">LG</span><b>LeadGen</b></div>
+    <div class="brand sideBrand"><span class="logo">LG</span><b>LeadGen</b><button class="bell" id="bellBtn" type="button" aria-label="შეტყობინებები">🔔<span class="badge" id="bellBadge" hidden></span></button></div>
     <nav id="nav">
       <a href="#dashboard" data-v="dashboard">Dashboard</a>
       <a href="#leads" data-v="leads">ლიდები და კლიენტები</a>
       <a href="#pipeline" data-v="pipeline">გაყიდვების პროცესი</a>
       <a href="#tasks" data-v="tasks">დავალებები და Follow-up <span class="badge" id="taskBadge" hidden></span></a>
-      <a class="soon" title="ეტაპი 2">გუნდის შედეგები <i>მალე</i></a>
+      <a href="#team" data-v="team">გუნდის შედეგები</a>
       <a class="soon" title="ეტაპი 3">შემოსავალი და საკომისიოები <i>მალე</i></a>
-      <a class="soon" title="ეტაპი 2">აქტივობების ისტორია <i>მალე</i></a>
+      <a href="#activity" data-v="activity">აქტივობების ისტორია</a>
       <a class="soon" title="ეტაპი 4">ანგარიშები <i>მალე</i></a>
       <a href="#settings" data-v="settings" id="navSettings">პარამეტრები და მომხმარებლები</a>
     </nav>
@@ -69,7 +69,7 @@
       </div>
     </div>
   </aside>
-  <div class="topbar"><button class="btn sm" id="menuBtn" type="button" aria-label="მენიუ">☰</button><b id="topTitle">LeadGen</b></div>
+  <div class="topbar"><button class="btn sm" id="menuBtn" type="button" aria-label="მენიუ">☰</button><b id="topTitle">LeadGen</b><button class="bell" id="bellBtn2" type="button" aria-label="შეტყობინებები">🔔<span class="badge" id="bellBadge2" hidden></span></button></div>
 
   <main class="main">
     <div class="loadbar" id="loadbar" hidden>იტვირთება…</div>
@@ -151,6 +151,39 @@
       <div class="card flush"><div id="tasksList"></div></div>
     </section>
 
+    <!-- TEAM -->
+    <section class="view" id="v-team" hidden>
+      <header class="vh">
+        <div><h1>გუნდის შედეგები</h1><p class="muted" id="teamSub"></p></div>
+        <div class="period" id="tPeriod">
+          <button data-p="week">კვირა</button><button data-p="month" class="on">თვე</button><button data-p="quarter">კვარტალი</button><button data-p="year">წელი</button>
+          <span class="custom"><input type="date" id="tFrom" aria-label="დან"><input type="date" id="tTo" aria-label="მდე"></span>
+        </div>
+      </header>
+      <p class="note" id="teamNote"></p>
+      <div class="card flush"><div class="scroll"><table class="tbl" id="perfTbl"></table></div></div>
+      <details class="formula"><summary>როგორ ითვლება</summary><div id="perfHelp"></div></details>
+      <div class="grid2" style="margin-top:14px">
+        <div class="card"><div class="ch"><h2>შედარება</h2><select id="cmpMetric" aria-label="მაჩვენებელი"></select></div><div id="cmpBars" class="bars"></div></div>
+        <div class="card"><div class="ch"><h2>დინამიკა: ბოლო 6 თვე</h2><select id="trendMetric" aria-label="მაჩვენებელი"></select></div><div class="fig" id="trendFig"><svg id="trendSvg" role="img" aria-label="დინამიკის გრაფიკი"></svg></div><div class="legend" id="trendLegend"></div></div>
+      </div>
+    </section>
+
+    <!-- ACTIVITY -->
+    <section class="view" id="v-activity" hidden>
+      <header class="vh">
+        <div><h1>აქტივობების ისტორია</h1><p class="muted" id="actSub"></p></div>
+      </header>
+      <div class="filters">
+        <input id="aQ" type="search" placeholder="ძებნა: კლიენტი ან ტექსტი" aria-label="ძებნა">
+        <select id="aWho" aria-label="თანამშრომელი"></select>
+        <select id="aKind" aria-label="ტიპი"></select>
+        <select id="aRange" aria-label="პერიოდი"><option value="1">დღეს</option><option value="7" selected>ბოლო 7 დღე</option><option value="30">ბოლო 30 დღე</option><option value="90">ბოლო 90 დღე</option><option value="0">მთელი ისტორია</option></select>
+      </div>
+      <div class="card flush"><div id="actList"></div><div class="empty" id="actEmpty" hidden></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn sm" id="actMore" type="button" hidden>მეტის ჩვენება</button></div>
+    </section>
+
     <!-- SETTINGS -->
     <section class="view" id="v-settings" hidden>
       <header class="vh"><div><h1>პარამეტრები და მომხმარებლები</h1><p class="muted">მხოლოდ ადმინისტრატორისთვის.</p></div></header>
@@ -169,9 +202,16 @@
           <p class="err" id="amMsg"></p>
         </div>
         <div class="card">
-          <h2>არააქტიურობის ზღვარი</h2>
-          <p class="muted sm">რამდენი დღე აქტივობის გარეშე ჩაითვალოს ლიდი ან გარიგება „უმოძრაოდ“.</p>
-          <form id="staleForm" class="row"><input id="staleDays" type="number" min="1" max="365" required aria-label="დღეები"><span>დღე</span><button class="btn primary">შენახვა</button></form>
+          <h2>შეხსენებები და ზღვრები</h2>
+          <form id="setForm" class="setform">
+            <label>ლიდი „უმოძრაოა“, თუ აქტივობა არ ყოფილა<span class="row"><input id="sStale" type="number" min="1" max="365" required><span>დღე</span></span></label>
+            <label>გარიგება „გაჩერებულია“, თუ ერთ ეტაპზეა<span class="row"><input id="sStuck" type="number" min="1" max="365" required><span>დღეზე მეტი</span></span></label>
+            <label>შეხვედრის შეხსენება<span class="row"><input id="sMeet" type="number" min="0.25" max="72" step="0.25" required><span>საათით ადრე</span></span></label>
+            <label>მაღალი პრიორიტეტის დავალების შეხსენება<span class="row"><input id="sDue" type="number" min="1" max="168" required><span>საათით ადრე</span></span></label>
+            <label class="chk"><input type="checkbox" id="sRank"> მენეჯერები ხედავენ ერთმანეთის შედეგებს „გუნდის შედეგებში“</label>
+            <button class="btn primary">შენახვა</button>
+          </form>
+          <p class="muted sm">შეხსენებებს სისტემა ყოველ 10 წუთში ამოწმებს, საიტი ღია არ უნდა იყოს. ერთსა და იმავე მოვლენაზე შეტყობინება ერთხელ მოდის.</p>
           <p class="err" id="staleMsg"></p>
         </div>
       </div>
@@ -279,6 +319,11 @@
   <div class="mbox"><h2 id="mcTitle"></h2><p id="mcText"></p><div class="row"><button class="btn primary" id="mcYes" type="button">დიახ</button><button class="btn" type="button" data-close>გაუქმება</button></div></div>
 </div>
 
+<div class="npanel" id="npanel" hidden role="dialog" aria-label="შეტყობინებები">
+  <div class="nhead"><b>შეტყობინებები</b><div class="row"><button class="btn sm" id="nAll" type="button">ყველა წაკითხულია</button><button class="btn sm" id="nClose" type="button">✕</button></div></div>
+  <div class="nlist" id="nList"></div>
+  <div class="nfoot"><button class="link" id="nBrowser" type="button">ბრაუზერის შეტყობინებების ჩართვა</button></div>
+</div>
 <div class="toast" id="toast" hidden></div>
 
 <datalist id="dlSectors"></datalist>
