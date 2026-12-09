@@ -676,7 +676,7 @@ function renderTeam(){
   $('teamNote').innerHTML=(canSeeAll()?'':'ხედავ მხოლოდ შენს შედეგებს და გუნდის ჯამს. სხვების შედეგების ჩვენებას ადმინისტრატორი რთავს პარამეტრებში. ')+'სავაჭრო ბრუნვა, შემოსავალი და თვის მიზნის შესრულება ეტაპ 3-ში დაემატება.';
   const cell=(k,v)=>k==='onTime'||k==='conv'?pct(v):v;
   $('perfTbl').innerHTML='<thead><tr><th>თანამშრომელი</th>'+METRICS.map(x=>`<th class="num" title="${esc(x.h)}">${esc(x.l)}</th>`).join('')+'</tr></thead><tbody>'+
-    vis.map(x=>`<tr><td class="t"><span class="rank${canSeeAll()&&x.rank<=3?' r'+x.rank:''}">${canSeeAll()?x.rank:'·'}</span>${esc(x.m.name)}</td>`+METRICS.map(mt=>`<td class="num${mt.k==='overdue'&&x.s.overdue?' late':''}">${cell(mt.k,x.s[mt.k])}</td>`).join('')+'</tr>').join('')+
+    vis.map(x=>{ const has=x.s.won+x.s.meetings+x.s.activities+x.s.doneFU>0, show=canSeeAll()&&has; return `<tr><td class="t"><span class="rank${show&&x.rank<=3?' r'+x.rank:''}">${show?x.rank:'·'}</span>${esc(x.m.name)}</td>`+METRICS.map(mt=>`<td class="num${mt.k==='overdue'&&x.s.overdue?' late':''}">${cell(mt.k,x.s[mt.k])}</td>`).join('')+'</tr>'; }).join('')+
     `<tr class="total"><td>გუნდი სულ</td>`+METRICS.map(mt=>`<td class="num">${cell(mt.k,T[mt.k])}</td>`).join('')+'</tr></tbody>';
   $('perfHelp').innerHTML='<ul>'+METRICS.map(x=>`<li><b>${esc(x.l)}</b>: ${esc(x.h)}</li>`).join('')+'<li><b>რეიტინგი</b>: მოზიდული კლიენტები, შემდეგ შეხვედრები, აქტივობები და შესრულებული Follow-up-ები (ამ რიგით).</li></ul>';
   // შედარება
