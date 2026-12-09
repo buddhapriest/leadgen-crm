@@ -1,0 +1,601 @@
+// LeadGen CRM — ეტაპი 1
+// ===== კავშირი Supabase-თან (საჯარო publishable key; მონაცემებს ბაზის წესები იცავს) =====
+const SUPABASE_URL = 'https://xvbfxmxrjruacbwgefkz.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_sG0kQONzPvxvv8Gc0lMdgA_9qf2aWLc';
+
+// ===== ცნობარები =====
+const STAGES = [
+  {k:'new',l:'ახალი ლიდი',c:'#8a93a6'},
+  {k:'contacted',l:'დაკავშირება განხორციელდა',c:'#4f7cff'},
+  {k:'interested',l:'დაინტერესებულია',c:'#2f6bff'},
+  {k:'meeting_set',l:'შეხვედრა დაგეგმილია',c:'#7a5cff'},
+  {k:'meeting_done',l:'შეხვედრა ჩატარდა',c:'#9b5cff'},
+  {k:'negotiation',l:'მოლაპარაკება',c:'#c056d6'},
+  {k:'compliance',l:'დოკუმენტაცია / Compliance',c:'#e08a1e'},
+  {k:'onboarding',l:'ონბორდინგი',c:'#f29b1f'},
+  {k:'first_tx',l:'პირველი ტრანზაქცია',c:'#18a873'},
+  {k:'active',l:'აქტიური კლიენტი',c:'#11804a'},
+  {k:'lost',l:'დაკარგული კლიენტი',c:'#e5483e'}];
+const SM = Object.fromEntries(STAGES.map(s=>[s.k,s]));
+const DEAL = ['interested','meeting_set','meeting_done','negotiation','compliance','onboarding'];
+const WON = ['first_tx','active'];
+const STATUS = [
+  {k:'new',l:'ახალი',st:['new']},{k:'contacted',l:'დაკავშირებული',st:['contacted']},
+  {k:'interested',l:'დაინტერესებული',st:['interested','meeting_set','meeting_done']},
+  {k:'negotiation',l:'მოლაპარაკება',st:['negotiation','compliance']},{k:'onboarding',l:'ონბორდინგი',st:['onboarding']},
+  {k:'active',l:'აქტიური',st:['first_tx','active']},{k:'inactive',l:'არააქტიური',st:[]},{k:'lost',l:'დაკარგული',st:['lost']}];
+const PRIO = {hot:'Hot',warm:'Warm',cold:'Cold'};
+const PRIO_ORDER = {hot:0,warm:1,cold:2};
+const ACT = {call:'სატელეფონო ზარი',meeting:'შეხვედრა',email:'ელფოსტა',whatsapp:'WhatsApp',telegram:'Telegram',offer:'გაგზავნილი შეთავაზება',feedback:'კლიენტის უკუკავშირი',internal:'შიდა კომენტარი',compliance:'Compliance-ის განახლება',onboarding:'ონბორდინგის პროგრესი',transaction:'ტრანზაქცია'};
+const TT = {call:'სატელეფონო ზარი',email:'ელფოსტა',whatsapp:'WhatsApp',telegram:'Telegram',meeting:'შეხვედრა',offer:'შეთავაზების გაგზავნა',followup:'Follow-up',docs:'დოკუმენტაცია',other:'სხვა'};
+const TP = {high:'მაღალი',medium:'საშუალო',low:'დაბალი'};
+const TS = {open:'ღია',waiting:'პასუხის მოლოდინში',done:'დასრულებული',cancelled:'გაუქმებული'};
+const SECTORS = ['კრიპტო / Web3','ფინანსები და ინვესტიციები','იმპორტი / ექსპორტი','საბითუმო ვაჭრობა','საცალო ვაჭრობა','სამშენებლო','წარმოება','ლოჯისტიკა','IT და ტექნოლოგიები','გეიმინგი','უძრავი ქონება','სასტუმრო და რესტორანი','სხვა'];
+const DAY = 864e5;
+
+// ===== დამხმარეები =====
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const opt = (v,l,sel) => `<option value="${esc(v)}"${sel?' selected':''}>${esc(l)}</option>`;
+const usd = n => (n===null||n===undefined||n==='') ? '—' : '$'+Math.round(Number(n)).toLocaleString('en-US');
+const sum = (a,f) => a.reduce((s,x)=>s+(Number(f(x))||0),0);
+const startOfDay = d => { const x=new Date(d); x.setHours(0,0,0,0); return x; };
+const ymd = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const fDate = v => { if(!v) return ''; const d=new Date(v); return String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+d.getFullYear(); };
+const fTime = v => { const d=new Date(v); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+const fDT = v => v ? fDate(v)+' '+fTime(v) : '';
+const toLocalInput = v => { const d=v?new Date(v):new Date(); return ymd(d)+'T'+fTime(d); };
+const daysSince = v => v ? Math.floor((Date.now()-new Date(v).getTime())/DAY) : null;
+const dLabel = n => n===0 ? 'დღეს' : n+' დღე';
+const leadTitle = l => l.company || l.name || 'უსახელო';
+const digits = s => String(s||'').replace(/\D/g,'');
+
+function toast(t){ const el=$('toast'); el.textContent=t; el.hidden=false; clearTimeout(toast._t); toast._t=setTimeout(()=>el.hidden=true,3500); }
+function showErr(t){ const el=$('errbar'); el.textContent=t||''; el.hidden=!t; }
+
+// ===== მდგომარეობა =====
+let sb=null, me=null, meEmail='', started=false, chan=null;
+let team={}, settings={stale_days:14}, leads=[], tasks=[], notes=[], hist=[];
+let view='dashboard', period='month', editing=null, taskTab='today', leadSort={k:'next',dir:1};
+const isAdmin = () => !!(team[me] && team[me].role==='admin' && team[me].active);
+const nameOf = uid => (team[uid] && team[uid].name) || 'უცნობი';
+const canEdit = l => !!l && (isAdmin() || l.owner===me);
+const canEditTask = t => isAdmin() || t.assignee===me;
+const activeMembers = () => Object.values(team).filter(m=>m.active).sort((a,b)=>a.name.localeCompare(b.name,'ka'));
+const staleDays = () => Number(settings.stale_days)||14;
+const openTasksOf = id => tasks.filter(t=>t.lead_id===id && (t.status==='open'||t.status==='waiting')).sort((a,b)=>a.due_at.localeCompare(b.due_at));
+const nextStep = l => openTasksOf(l.id)[0] || null;
+const lastTouch = l => [l.last_activity_at,l.stage_changed_at,l.created_at].filter(Boolean).sort().pop();
+const isStale = l => l.stage!=='lost' && daysSince(lastTouch(l)) >= staleDays();
+const statusOf = l => { if(WON.includes(l.stage) && isStale(l)) return 'inactive'; const s=STATUS.find(s=>s.st.includes(l.stage)); return s?s.k:'new'; };
+const statusLabel = k => (STATUS.find(s=>s.k===k)||{}).l || k;
+const leadById = id => leads.find(l=>l.id===id);
+
+// ===== ავტორიზაცია =====
+const hashType = new URLSearchParams(location.hash.slice(1)).get('type');
+let needPassword = hashType==='invite' || hashType==='recovery';
+function show(v){ for(const id of ['loginView','pwView','appView','noTeamView']) $(id).hidden = id!==v; }
+
+$('loginForm').addEventListener('submit', async e=>{
+  e.preventDefault(); $('loginMsg').textContent=''; $('loginBtn').disabled=true;
+  const {error} = await sb.auth.signInWithPassword({email:$('lEmail').value.trim(), password:$('lPass').value});
+  $('loginBtn').disabled=false; if(error) $('loginMsg').textContent='ელფოსტა ან პაროლი არასწორია.';
+});
+$('forgotBtn').addEventListener('click', async ()=>{
+  const email=$('lEmail').value.trim(); if(!email){ $('loginMsg').textContent='ჯერ ჩაწერე ელფოსტა.'; return; }
+  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  $('loginMsg').textContent = error ? 'ბმული ვერ გაიგზავნა, სცადე მოგვიანებით.' : 'თუ ეს ელფოსტა სისტემაშია, აღდგენის ბმული გაიგზავნა.';
+});
+$('pwForm').addEventListener('submit', async e=>{
+  e.preventDefault(); const p=$('pNew').value;
+  if(p.length<8){ $('pwMsg').textContent='მინიმუმ 8 სიმბოლო.'; return; }
+  if(p!==$('pNew2').value){ $('pwMsg').textContent='პაროლები არ ემთხვევა.'; return; }
+  $('pwBtn').disabled=true; const {error}=await sb.auth.updateUser({password:p}); $('pwBtn').disabled=false;
+  if(error){ $('pwMsg').textContent='ვერ შეიცვალა: '+error.message; return; }
+  needPassword=false; history.replaceState(null,'',location.pathname+'#dashboard'); toast('პაროლი შეიცვალა'); startApp();
+});
+$('pwCancel').addEventListener('click',()=>{ needPassword=false; startApp(); });
+$('changePwBtn').addEventListener('click',()=>{ needPassword=true; $('pwCancel').hidden=false; show('pwView'); });
+$('logoutBtn').addEventListener('click',()=>sb.auth.signOut());
+$('noTeamLogout').addEventListener('click',()=>sb.auth.signOut());
+
+// ===== თემა და მენიუ =====
+try{ const t=localStorage.getItem('lg-theme'); if(t) document.documentElement.dataset.theme=t; }catch(e){}
+$('themeBtn').addEventListener('click',()=>{
+  const cur=document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  const nx=cur==='dark'?'light':'dark'; document.documentElement.dataset.theme=nx; try{localStorage.setItem('lg-theme',nx)}catch(e){}
+});
+$('menuBtn').addEventListener('click',()=>$('side').classList.toggle('open'));
+$('nav').addEventListener('click',e=>{ if(e.target.closest('a[data-v]')) $('side').classList.remove('open'); });
+
+// ===== მონაცემები =====
+async function q(p){ const {data,error}=await p; if(error) throw error; return data; }
+async function loadTable(t){
+  if(t==='team'){ team=Object.fromEntries((await q(sb.from('team').select('user_id,name,role,active'))).map(r=>[r.user_id,r])); }
+  else if(t==='settings'){ for(const r of await q(sb.from('settings').select('key,value'))) settings[r.key]=r.value; }
+  else if(t==='leads'){ leads=await q(sb.from('leads').select('*')); }
+  else if(t==='tasks'){ tasks=await q(sb.from('tasks').select('*').order('due_at')); }
+  else if(t==='notes'){ notes=await q(sb.from('notes').select('*').order('created_at',{ascending:false}).limit(3000)); }
+  else if(t==='stage_history'){ hist=await q(sb.from('stage_history').select('*').order('changed_at',{ascending:false}).limit(5000)); }
+}
+const TABLES=['team','settings','leads','tasks','notes','stage_history'];
+const pending=new Set(); let pendTimer=null;
+function queueReload(t){ pending.add(t); clearTimeout(pendTimer); pendTimer=setTimeout(async()=>{
+  const ts=[...pending]; pending.clear();
+  try{ await Promise.all(ts.map(loadTable)); showErr(''); }catch(e){ showErr('მონაცემები ვერ განახლდა: '+(e.message||e)); }
+  renderAll(true);
+},250); }
+
+async function startApp(){
+  if(needPassword){ $('pwCancel').hidden = hashType==='recovery'||hashType==='invite'; show('pwView'); return; }
+  if(started){ show(team[me]&&team[me].active?'appView':'noTeamView'); return; }
+  started=true;
+  try{ await loadTable('team'); }catch(e){ show('appView'); showErr('მონაცემები ვერ ჩაიტვირთა: '+(e.message||e)); return; }
+  if(!team[me] || !team[me].active){ $('noTeamEmail').textContent=meEmail; show('noTeamView'); started=false; return; }
+  show('appView'); $('loadbar').hidden=false;
+  try{ await Promise.all(TABLES.filter(t=>t!=='team').map(loadTable)); }
+  catch(e){ showErr('მონაცემები ვერ ჩაიტვირთა: '+(e.message||e)); }
+  $('loadbar').hidden=true;
+  chan=sb.channel('crm');
+  for(const t of TABLES) chan.on('postgres_changes',{event:'*',schema:'public',table:t},()=>queueReload(t));
+  chan.subscribe();
+  route();
+}
+function stopApp(){ started=false; if(chan){ sb.removeChannel(chan); chan=null; } leads=[];tasks=[];notes=[];hist=[];team={}; closeDrawer(); }
+
+// ===== ნავიგაცია =====
+const VIEWS=['dashboard','leads','pipeline','tasks','settings'];
+const TITLES={dashboard:'Dashboard',leads:'ლიდები და კლიენტები',pipeline:'გაყიდვების პროცესი',tasks:'დავალებები',settings:'პარამეტრები'};
+function route(){
+  let v=location.hash.slice(1).split('?')[0]; if(!VIEWS.includes(v)) v='dashboard';
+  if(v==='settings' && !isAdmin()) v='dashboard';
+  view=v; for(const x of VIEWS) $('v-'+x).hidden = x!==v;
+  document.querySelectorAll('#nav a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+  $('topTitle').textContent=TITLES[v]; renderAll();
+}
+addEventListener('hashchange',()=>{ if(started) route(); });
+
+function renderAll(fromRealtime){
+  if(!started) return;
+  $('meName').textContent=nameOf(me); $('meRole').textContent=isAdmin()?'ადმინისტრატორი':'გაყიდვების მენეჯერი';
+  $('navSettings').hidden=!isAdmin();
+  const mine=tasks.filter(t=>t.assignee===me&&(t.status==='open'||t.status==='waiting')&&new Date(t.due_at)<startOfDay(Date.now()+DAY));
+  $('taskBadge').textContent=mine.length; $('taskBadge').hidden=!mine.length;
+  fillSelects();
+  ({dashboard:renderDashboard,leads:renderLeads,pipeline:renderPipeline,tasks:renderTasks,settings:renderSettings})[view]();
+  if(editing && !$('drawer').hidden){ const fresh=editing.id&&leadById(editing.id); if(editing.id && !fresh){ closeDrawer(); toast('ეს კლიენტი წაიშალა'); } else { if(fresh) editing=fresh; fillMeta(); renderSide(); } }
+}
+
+function fillSelects(){
+  const members=activeMembers();
+  const ownerOpts=(cur,first)=>opt('',first,!cur)+members.map(m=>opt(m.user_id,m.name,m.user_id===cur)).join('');
+  for(const [id,first] of [['fOwner','ყველა მენეჯერი'],['kOwner','ყველა მენეჯერი'],['dOwner','ყველა თანამშრომელი']]) if($(id)) $(id).innerHTML=ownerOpts($(id).value,first);
+  const keep=(id,html)=>{ const v=$(id).value; $(id).innerHTML=html; $(id).value=v; if($(id).value!==v) $(id).value=''; };
+  keep('fStage',opt('','ყველა ეტაპი')+STAGES.map(s=>opt(s.k,s.l)).join(''));
+  keep('fStatus',opt('','ყველა სტატუსი')+STATUS.map(s=>opt(s.k,s.l)).join(''));
+  const secs=[...new Set(leads.map(l=>(l.sector||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ka'));
+  keep('fSector',opt('','ყველა სფერო')+secs.map(s=>opt(s,s)).join(''));
+  $('dlSectors').innerHTML=[...new Set([...SECTORS,...secs])].map(s=>`<option value="${esc(s)}">`).join('');
+  for(const id of ['fPriority','kPriority']) keep(id,opt('','ყველა პრიორიტეტი')+Object.entries(PRIO).map(([k,l])=>opt(k,l)).join(''));
+  for(const id of ['fSegment','kSegment']) keep(id,opt('','B2B / OTC / VIP')+['B2B','OTC','VIP'].map(s=>opt(s,s)).join(''));
+  const tw=$('tWho').value||'me';
+  $('tWho').innerHTML=opt('me','ჩემი',tw==='me')+opt('all','ყველა თანამშრომელი',tw==='all')+members.filter(m=>m.user_id!==me).map(m=>opt(m.user_id,m.name,tw===m.user_id)).join('');
+}
+
+// ===== პერიოდები =====
+function periodRange(){
+  const now=new Date(); let a,b;
+  if(period==='today'){ a=startOfDay(now); b=new Date(a.getTime()+DAY); }
+  else if(period==='week'){ a=startOfDay(now); a.setDate(a.getDate()-((a.getDay()+6)%7)); b=new Date(a); b.setDate(b.getDate()+7); }
+  else if(period==='month'){ a=new Date(now.getFullYear(),now.getMonth(),1); b=new Date(now.getFullYear(),now.getMonth()+1,1); }
+  else if(period==='quarter'){ const qm=Math.floor(now.getMonth()/3)*3; a=new Date(now.getFullYear(),qm,1); b=new Date(now.getFullYear(),qm+3,1); }
+  else { a=$('pFrom').value?new Date($('pFrom').value+'T00:00'):new Date(2000,0,1); b=$('pTo').value?new Date(new Date($('pTo').value+'T00:00').getTime()+DAY):new Date(2100,0,1); }
+  return [a,b];
+}
+const inR = (v,[a,b]) => { if(!v) return false; const t=new Date(v); return t>=a && t<b; };
+$('period').addEventListener('click',e=>{ const b=e.target.closest('button[data-p]'); if(!b) return; period=b.dataset.p;
+  document.querySelectorAll('#period button').forEach(x=>x.classList.toggle('on',x===b)); $('pFrom').value=''; $('pTo').value=''; renderDashboard(); });
+for(const id of ['pFrom','pTo']) $(id).addEventListener('change',()=>{ period='custom'; document.querySelectorAll('#period button').forEach(x=>x.classList.remove('on')); renderDashboard(); });
+
+// ლიდები, რომლებიც პერიოდში „მოიგო“ / „დაიკარგა“ (ეტაპების ისტორიიდან)
+function wonIn(r,owner){ return new Set(hist.filter(h=>WON.includes(h.to_stage)&&!WON.includes(h.from_stage||'')&&inR(h.changed_at,r)).map(h=>h.lead_id).filter(id=>{const l=leadById(id);return l&&(!owner||l.owner===owner);})); }
+function lostIn(r,owner){ return new Set(hist.filter(h=>h.to_stage==='lost'&&inR(h.changed_at,r)).map(h=>h.lead_id).filter(id=>{const l=leadById(id);return l&&(!owner||l.owner===owner);})); }
+
+// ===== DASHBOARD =====
+function ensureDashOwner(){
+  if($('dOwner')) return;
+  const s=document.createElement('select'); s.id='dOwner'; s.setAttribute('aria-label','თანამშრომელი'); s.style.width='auto';
+  $('period').after(s); s.addEventListener('change',renderDashboard); fillSelects();
+}
+function renderDashboard(){
+  ensureDashOwner();
+  const r=periodRange(), owner=$('dOwner').value, now=new Date(), t0=startOfDay(now), t1=new Date(t0.getTime()+DAY);
+  const L=leads.filter(l=>!owner||l.owner===owner), T=tasks.filter(t=>!owner||t.assignee===owner);
+  const openT=T.filter(t=>t.status==='open'||t.status==='waiting');
+  const won=wonIn(r,owner), lost=lostIn(r,owner), closed=won.size+lost.size;
+  const notLost=L.filter(l=>l.stage!=='lost');
+  const lbl={today:'დღეს',week:'მიმდინარე კვირა',month:'მიმდინარე თვე',quarter:'მიმდინარე კვარტალი',custom:'არჩეული პერიოდი'}[period];
+  $('dashSub').textContent=lbl+' · '+fDate(r[0])+' – '+fDate(new Date(r[1]-1))+(owner?' · '+nameOf(owner):' · მთელი გუნდი');
+  const K=[
+    ['ლიდები სულ',L.length,'აქედან დაკარგული: '+L.filter(l=>l.stage==='lost').length,'','leads'],
+    ['ახალი ლიდები',L.filter(l=>inR(l.created_at,r)).length,lbl,'',''],
+    ['აქტიური კლიენტები',L.filter(l=>WON.includes(l.stage)&&!isStale(l)).length,'ეტაპი: პირველი ტრანზაქცია / აქტიური','good','leads?status=active'],
+    ['მიმდინარე გარიგებები',L.filter(l=>DEAL.includes(l.stage)).length,'დაინტერესებულიდან ონბორდინგამდე','','pipeline'],
+    ['დაგეგმილი შეხვედრები',openT.filter(t=>t.type==='meeting'&&new Date(t.due_at)>=now).length,'მომავალი, ღია','', 'tasks?upcoming'],
+    ['დღევანდელი Follow-up-ები',openT.filter(t=>new Date(t.due_at)>=t0&&new Date(t.due_at)<t1).length,'ღია დავალებები დღეს','','tasks?today'],
+    ['ვადაგადაცილებული',openT.filter(t=>new Date(t.due_at)<now).length,'ღია დავალებები',openT.some(t=>new Date(t.due_at)<now)?'bad':'','tasks?overdue'],
+    ['მოგებული გარიგებები',won.size,lbl+' · გადავიდა ტრანზაქციაზე','good',''],
+    ['დაკარგული გარიგებები',lost.size,lbl,lost.size?'warn':'',''],
+    ['მოგების წილი',closed?Math.round(won.size/closed*100)+'%':'—','მოგებული ÷ (მოგებული + დაკარგული), '+lbl,'',''],
+    ['მოსალოდნელი შემოსავალი',usd(sum(notLost,l=>l.expected_revenue)),'USD/თვე · არადაკარგული ლიდები, სავარაუდო','',''],
+    ['პოტენციური ბრუნვა',usd(sum(notLost,l=>l.potential_volume)),'USD/თვე · არადაკარგული ლიდები, სავარაუდო','',''],
+  ];
+  $('kpis').innerHTML=K.map(([a,b,c,cls,go])=>`<div class="kpi ${cls}"${go?` data-go="${go}" role="link" tabindex="0"`:''} title="${esc(c)}"><span>${esc(a)}</span><b>${esc(b)}</b><small>${esc(c)}</small></div>`).join('');
+
+  // ეტაპები
+  const max=Math.max(1,...STAGES.map(s=>L.filter(l=>l.stage===s.k).length));
+  $('dPipe').innerHTML='<div class="bars">'+STAGES.map(s=>{ const ls=L.filter(l=>l.stage===s.k); return `<div class="bar"><span>${esc(s.l)}</span><div class="tr"><div class="fl" style="width:${ls.length/max*100}%;background:${s.c}"></div></div><span class="n num">${ls.length}</span><span class="v num">${ls.length?usd(sum(ls,l=>l.expected_revenue)):''}</span></div>`; }).join('')+'</div><p class="muted sm" style="margin:10px 0 0">მარჯვნივ: მოსალოდნელი შემოსავალი ეტაპზე (USD/თვე, სავარაუდო).</p>';
+
+  // გუნდი
+  $('dTeamPeriod').textContent='· '+lbl;
+  const rows=activeMembers().filter(m=>!owner||m.user_id===owner).map(m=>{ const ml=leads.filter(l=>l.owner===m.user_id), mt=tasks.filter(t=>t.assignee===m.user_id&&(t.status==='open'||t.status==='waiting'));
+    return `<tr><td class="t">${esc(m.name)}</td><td class="num">${ml.length}</td><td class="num">${ml.filter(l=>inR(l.created_at,r)).length}</td><td class="num">${ml.filter(l=>DEAL.includes(l.stage)).length}</td><td class="num">${ml.filter(l=>WON.includes(l.stage)).length}</td><td class="num">${wonIn(r,m.user_id).size}</td><td class="num">${lostIn(r,m.user_id).size}</td><td class="num ${mt.some(t=>new Date(t.due_at)<now)?'late':''}">${mt.filter(t=>new Date(t.due_at)<now).length}</td><td class="num">${usd(sum(ml.filter(l=>l.stage!=='lost'),l=>l.expected_revenue))}</td></tr>`; }).join('');
+  $('dTeam').innerHTML='<thead><tr><th>თანამშრომელი</th><th class="num">ლიდები</th><th class="num">ახალი</th><th class="num">გარიგებები</th><th class="num">აქტ. კლიენტები</th><th class="num">მოგებული</th><th class="num">დაკარგული</th><th class="num">ვადაგადაც.</th><th class="num">მოსალ. შემოსავალი</th></tr></thead><tbody>'+rows+'</tbody>';
+
+  const li=(id,title,sub,right,cls='')=>`<div class="li" data-lead="${esc(id)}"><div><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div><div class="r ${cls}">${esc(right)}</div></div>`;
+  const empty=t=>`<div class="empty">${esc(t)}</div>`;
+  // საჭიროებს ყურადღებას
+  const attn=[];
+  for(const l of notLost){ const reasons=[]; const ov=openTasksOf(l.id).filter(t=>new Date(t.due_at)<now);
+    if(!nextStep(l)) reasons.push('შემდეგი ნაბიჯი არ არის'); if(ov.length) reasons.push(ov.length+' ვადაგადაც. დავალება'); if(l.priority==='hot'&&isStale(l)) reasons.push('Hot ლიდი უმოძრაოდ');
+    if(reasons.length) attn.push([l,reasons]); }
+  attn.sort((a,b)=>b[1].length-a[1].length||PRIO_ORDER[a[0].priority]-PRIO_ORDER[b[0].priority]);
+  $('dAttn').innerHTML=attn.slice(0,8).map(([l,rs])=>li(l.id,leadTitle(l),nameOf(l.owner)+' · '+SM[l.stage].l,rs.join(', '),'warn')).join('')||empty('ყველაფერი წესრიგშია.');
+  const ov=openT.filter(t=>new Date(t.due_at)<now).sort((a,b)=>a.due_at.localeCompare(b.due_at));
+  $('dOver').innerHTML=ov.slice(0,8).map(t=>{const l=leadById(t.lead_id);return li(t.lead_id||'',t.description,(l?leadTitle(l)+' · ':'')+nameOf(t.assignee),fDT(t.due_at),'late');}).join('')||empty('ვადაგადაცილებული დავალება არ არის.');
+  const mt=openT.filter(t=>t.type==='meeting'&&new Date(t.due_at)>=now).slice(0,8);
+  $('dMeet').innerHTML=mt.map(t=>{const l=leadById(t.lead_id);return li(t.lead_id||'',l?leadTitle(l):t.description,t.description+' · '+nameOf(t.assignee),fDT(t.due_at));}).join('')||empty('დაგეგმილი შეხვედრა არ არის.');
+  const hot=notLost.filter(l=>l.priority==='hot'&&!WON.includes(l.stage)).sort((a,b)=>(b.expected_revenue||0)-(a.expected_revenue||0)).slice(0,6);
+  $('dHot').innerHTML=hot.map(l=>li(l.id,leadTitle(l),SM[l.stage].l+' · '+nameOf(l.owner),usd(l.expected_revenue)+'/თვე')).join('')||empty('Hot ლიდები ჯერ არ არის.');
+  const st=notLost.filter(isStale).sort((a,b)=>daysSince(lastTouch(b))-daysSince(lastTouch(a))).slice(0,8);
+  $('dStale').innerHTML=st.map(l=>li(l.id,leadTitle(l),SM[l.stage].l+' · '+nameOf(l.owner),daysSince(lastTouch(l))+' დღე აქტივობის გარეშე','warn')).join('')||empty(`ყველა ლიდზე აქტივობა იყო ბოლო ${staleDays()} დღეში.`);
+  const ev=[...notes.map(n=>({id:n.lead_id,at:n.created_at,by:n.owner,txt:ACT[n.type]+': '+n.text})),...hist.filter(h=>h.from_stage).map(h=>({id:h.lead_id,at:h.changed_at,by:h.changed_by,txt:'ეტაპი → '+(SM[h.to_stage]||{}).l}))]
+    .filter(e=>{const l=leadById(e.id);return l&&(!owner||l.owner===owner);}).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,10);
+  $('dRecent').innerHTML=ev.map(e=>li(e.id,leadTitle(leadById(e.id)),e.txt.slice(0,90),nameOf(e.by)+' · '+fDT(e.at))).join('')||empty('აქტივობები ჯერ არ არის.');
+}
+$('kpis').addEventListener('click',e=>{ const k=e.target.closest('[data-go]'); if(!k) return; const [v,arg]=k.dataset.go.split('?');
+  if(v==='tasks'&&arg){ taskTab=arg; } if(v==='leads'&&arg&&arg.startsWith('status=')){ $('fStatus').value=arg.slice(7); } location.hash=v; });
+$('kpis').addEventListener('keydown',e=>{ if(e.key==='Enter') e.target.click(); });
+for(const id of ['dAttn','dOver','dMeet','dHot','dStale','dRecent']) $(id).addEventListener('click',e=>{ const r=e.target.closest('[data-lead]'); if(r&&r.dataset.lead) openLead(r.dataset.lead); });
+
+// ===== ლიდები =====
+function filteredLeads(){
+  const qv=$('fQ').value.trim().toLowerCase(), qd=digits(qv);
+  const f={o:$('fOwner').value,s:$('fStage').value,st:$('fStatus').value,sec:$('fSector').value,p:$('fPriority').value,seg:$('fSegment').value};
+  return leads.filter(l=>(!f.o||l.owner===f.o)&&(!f.s||l.stage===f.s)&&(!f.st||statusOf(l)===f.st)&&(!f.sec||(l.sector||'').trim()===f.sec)&&(!f.p||l.priority===f.p)&&(!f.seg||l.segment===f.seg)
+    &&(!qv||[l.company,l.name,l.email,l.telegram,l.id_code,l.city,l.country].some(v=>String(v||'').toLowerCase().includes(qv))||(qd.length>=4&&[l.phone,l.whatsapp].some(v=>digits(v).includes(qd)))));
+}
+const SORTS={
+  company:(a,b)=>leadTitle(a).localeCompare(leadTitle(b),'ka'),
+  stage:(a,b)=>STAGES.findIndex(s=>s.k===a.stage)-STAGES.findIndex(s=>s.k===b.stage),
+  prio:(a,b)=>PRIO_ORDER[a.priority]-PRIO_ORDER[b.priority],
+  owner:(a,b)=>nameOf(a.owner).localeCompare(nameOf(b.owner),'ka'),
+  rev:(a,b)=>(a.expected_revenue||0)-(b.expected_revenue||0),
+  next:(a,b)=>{const x=nextStep(a),y=nextStep(b);return (x?x.due_at:'9999').localeCompare(y?y.due_at:'9999');},
+  act:(a,b)=>String(lastTouch(a)).localeCompare(String(lastTouch(b))),
+};
+function renderLeads(){
+  const list=filteredLeads().sort((a,b)=>SORTS[leadSort.k](a,b)*leadSort.dir);
+  $('leadsCount').textContent=list.length+' / '+leads.length+' ჩანაწერი';
+  const now=new Date(), t1=startOfDay(Date.now()+DAY);
+  const th=(k,l,cls='')=>`<th class="${cls}" data-sort="${k}" style="cursor:pointer">${esc(l)}${leadSort.k===k?(leadSort.dir>0?' ↑':' ↓'):''}</th>`;
+  $('leadsTbl').innerHTML='<thead><tr>'+th('company','კომპანია / კონტაქტი')+th('stage','ეტაპი')+'<th>სტატუსი</th>'+th('prio','პრიორიტეტი')+th('owner','პასუხისმგებელი')+th('rev','მოსალ. შემოსავალი','num')+th('next','შემდეგი ნაბიჯი')+th('act','ბოლო აქტივობა')+'</tr></thead><tbody>'+
+  list.map(l=>{ const s=SM[l.stage], n=nextStep(l), st=statusOf(l), late=n&&new Date(n.due_at)<now, tod=n&&!late&&new Date(n.due_at)<t1;
+    return `<tr data-id="${esc(l.id)}" tabindex="0"><td><div class="t">${esc(leadTitle(l))} <span class="tag">${esc(l.segment)}</span></div><div class="s">${esc([l.company?l.name:'',l.position,l.sector].filter(Boolean).join(' · '))}</div></td>
+    <td><span class="pill" style="--c:${s.c}">${esc(s.l)}</span><div class="s">${dLabel(daysSince(l.stage_changed_at))} ამ ეტაპზე</div></td>
+    <td>${st==='inactive'?'<span class="warn">არააქტიური</span>':esc(statusLabel(st))}</td>
+    <td><span class="dot prio-${l.priority}"></span>${PRIO[l.priority]}</td>
+    <td>${esc(nameOf(l.owner))}</td>
+    <td class="num">${usd(l.expected_revenue)}<div class="s">ბრუნვა ${usd(l.potential_volume)}</div></td>
+    <td>${n?`<div class="${late?'late':tod?'today':''}">${late?'ვადაგადაც. · ':''}${fDT(n.due_at)}</div><div class="s">${esc(TT[n.type])}: ${esc(n.description.slice(0,50))}</div>`:(l.stage==='lost'?'<span class="s">—</span>':'<span class="warn">⚠ არ არის</span>')}</td>
+    <td>${isStale(l)?'<span class="warn">':''}${dLabel(daysSince(lastTouch(l)))}${isStale(l)?'</span>':''}</td></tr>`; }).join('')+'</tbody>';
+  const e=$('leadsEmpty'); e.hidden=!!list.length; e.textContent=leads.length?'ამ ფილტრით ჩანაწერი ვერ მოიძებნა.':'ლიდები ჯერ არ არის. დაამატე პირველი ღილაკით „+ ახალი ლიდი“.';
+}
+$('leadsTbl').addEventListener('click',e=>{ const h=e.target.closest('th[data-sort]'); if(h){ const k=h.dataset.sort; leadSort = leadSort.k===k?{k,dir:-leadSort.dir}:{k,dir:1}; renderLeads(); return; } const tr=e.target.closest('tr[data-id]'); if(tr) openLead(tr.dataset.id); });
+$('leadsTbl').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const tr=e.target.closest('tr[data-id]'); if(tr) openLead(tr.dataset.id); } });
+for(const id of ['fQ','fOwner','fStage','fStatus','fSector','fPriority','fSegment']) $(id).addEventListener('input',renderLeads);
+$('fReset').addEventListener('click',()=>{ for(const id of ['fQ','fOwner','fStage','fStatus','fSector','fPriority','fSegment']) $(id).value=''; renderLeads(); });
+$('newLeadBtn').addEventListener('click',()=>openLead(null));
+
+// ===== Kanban =====
+function renderPipeline(){
+  const o=$('kOwner').value, seg=$('kSegment').value, p=$('kPriority').value, now=new Date();
+  const L=leads.filter(l=>(!o||l.owner===o)&&(!seg||l.segment===seg)&&(!p||l.priority===p));
+  $('kanban').innerHTML=STAGES.map(s=>{ const ls=L.filter(l=>l.stage===s.k).sort((a,b)=>PRIO_ORDER[a.priority]-PRIO_ORDER[b.priority]||(b.expected_revenue||0)-(a.expected_revenue||0));
+    return `<div class="col" data-stage="${s.k}"><div class="colh" style="--c:${s.c}"><b>${esc(s.l)}</b><span class="num">${ls.length} · ${usd(sum(ls,l=>l.expected_revenue))}</span></div>`+
+    ls.map(l=>{ const n=nextStep(l), stale=isStale(l), late=n&&new Date(n.due_at)<now, ed=canEdit(l);
+      return `<div class="kc${stale?' stale':''}" data-id="${esc(l.id)}" draggable="${ed}" tabindex="0">
+        <div class="t"><span class="dot prio-${l.priority}" title="${PRIO[l.priority]}"></span>${esc(leadTitle(l))}</div>
+        <div class="m"><span>${esc(nameOf(l.owner))}</span><span class="tag">${esc(l.segment)}</span></div>
+        <div class="m"><span class="num">შემ. ${usd(l.expected_revenue)}</span><span class="num">ბრ. ${usd(l.potential_volume)}</span></div>
+        <div class="m"><span>${dLabel(daysSince(l.stage_changed_at))} ეტაპზე</span>${stale?`<span class="warn">${daysSince(lastTouch(l))} დღე უმოძრაოდ</span>`:''}</div>
+        <div class="m">${s.k==='lost'?`<span>${esc(l.lost_reason||'')}</span>`:n?`<span class="${late?'late':''}">${late?'⚠ ':''}${esc(TT[n.type])} · ${fDT(n.due_at)}</span>`:'<span class="warn">⚠ შემდეგი ნაბიჯი არ არის</span>'}</div>
+        ${ed?'<button class="btn sm stg" type="button" data-move>ეტაპი</button>':''}</div>`; }).join('')+'</div>'; }).join('');
+}
+for(const id of ['kOwner','kSegment','kPriority']) $(id).addEventListener('input',renderPipeline);
+let dragId=null;
+$('kanban').addEventListener('dragstart',e=>{ const c=e.target.closest('.kc'); if(!c) return; dragId=c.dataset.id; c.classList.add('drag'); e.dataTransfer.effectAllowed='move'; try{e.dataTransfer.setData('text/plain',dragId);}catch(x){} });
+$('kanban').addEventListener('dragend',e=>{ const c=e.target.closest('.kc'); if(c) c.classList.remove('drag'); document.querySelectorAll('.col.over').forEach(x=>x.classList.remove('over')); });
+$('kanban').addEventListener('dragover',e=>{ const col=e.target.closest('.col'); if(!col||!dragId) return; e.preventDefault(); document.querySelectorAll('.col.over').forEach(x=>x!==col&&x.classList.remove('over')); col.classList.add('over'); });
+$('kanban').addEventListener('drop',e=>{ const col=e.target.closest('.col'); if(!col||!dragId) return; e.preventDefault(); col.classList.remove('over');
+  const l=leadById(dragId); dragId=null; if(l&&l.stage!==col.dataset.stage) openStageModal(l,col.dataset.stage); });
+$('kanban').addEventListener('click',e=>{ const c=e.target.closest('.kc'); if(!c) return; const l=leadById(c.dataset.id); if(!l) return; if(e.target.closest('[data-move]')) openStageModal(l); else openLead(l.id); });
+$('kanban').addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.classList.contains('kc')) openLead(e.target.dataset.id); });
+
+// ===== ეტაპის შეცვლა =====
+let stageLead=null;
+function openStageModal(l,preset){
+  if(!canEdit(l)){ toast('ამ კლიენტის ეტაპის შეცვლა მხოლოდ '+nameOf(l.owner)+'-ს და ადმინისტრატორს შეუძლია'); return; }
+  stageLead=l; $('msLead').textContent=leadTitle(l)+' · ახლა: '+SM[l.stage].l;
+  $('msStage').innerHTML=STAGES.map(s=>opt(s.k,s.l,s.k===(preset||l.stage))).join('');
+  $('msLost').value=''; $('msComment').value=''; $('msMsg').textContent=''; syncLost(); $('mStage').hidden=false; $(preset?'msComment':'msStage').focus();
+}
+const syncLost=()=>{ $('msLostWrap').hidden=$('msStage').value!=='lost'; };
+$('msStage').addEventListener('change',syncLost);
+$('mStageForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const l=stageLead, to=$('msStage').value, reason=$('msLost').value.trim();
+  if(to===l.stage){ $('mStage').hidden=true; return; }
+  if(to==='lost'&&reason.length<3){ $('msMsg').textContent='დაკარგვის მიზეზის მითითება სავალდებულოა.'; $('msLost').focus(); return; }
+  const btn=e.submitter; if(btn) btn.disabled=true;
+  const {data,error}=await sb.rpc('move_stage',{p_lead:l.id,p_stage:to,p_comment:$('msComment').value.trim()||null,p_lost_reason:to==='lost'?reason:null});
+  if(btn) btn.disabled=false;
+  if(error){ $('msMsg').textContent='ვერ შეიცვალა: '+error.message; return; }
+  $('mStage').hidden=true; const i=leads.findIndex(x=>x.id===l.id); if(i>=0&&data) leads[i]=data;
+  await Promise.all([loadTable('stage_history')]).catch(()=>{}); renderAll(); toast('ეტაპი: '+SM[to].l);
+  const lead=leadById(l.id); if(lead&&to!=='lost'&&!nextStep(lead)) openTask(null,{lead:lead.id,hint:'ამ კლიენტს შემდეგი ნაბიჯი არ აქვს. დაამატე Follow-up.'});
+});
+
+// ===== დავალებები =====
+function renderTasks(){
+  const who=$('tWho').value||'me', now=new Date(), t0=startOfDay(now), t1=new Date(t0.getTime()+DAY);
+  const mineT=tasks.filter(t=>who==='all'||t.assignee===(who==='me'?me:who));
+  const mineL=leads.filter(l=>l.stage!=='lost'&&(who==='all'||l.owner===(who==='me'?me:who)));
+  const open=mineT.filter(t=>t.status==='open'||t.status==='waiting');
+  const sets={
+    overdue:open.filter(t=>new Date(t.due_at)<now),
+    today:open.filter(t=>new Date(t.due_at)>=t0&&new Date(t.due_at)<t1),
+    meet:open.filter(t=>t.type==='meeting'&&new Date(t.due_at)>=t0&&new Date(t.due_at)<t1),
+    upcoming:open.filter(t=>new Date(t.due_at)>=t1),
+    waiting:mineT.filter(t=>t.status==='waiting'),
+    done:mineT.filter(t=>t.status==='done'&&daysSince(t.completed_at)<=30).sort((a,b)=>String(b.completed_at).localeCompare(String(a.completed_at))),
+    silent:mineL.filter(isStale).sort((a,b)=>daysSince(lastTouch(b))-daysSince(lastTouch(a))),
+    nonext:mineL.filter(l=>!nextStep(l)),
+  };
+  document.querySelectorAll('#tTabs button').forEach(b=>{ b.classList.toggle('on',b.dataset.t===taskTab); b.querySelector('span').textContent=sets[b.dataset.t].length; });
+  $('tasksSub').textContent=(who==='me'?nameOf(me):who==='all'?'მთელი გუნდი':nameOf(who))+' · ვადაგადაცილებული: '+sets.overdue.length+' · დღეს: '+sets.today.length;
+  const items=sets[taskTab];
+  if(taskTab==='silent'||taskTab==='nonext'){
+    $('tasksList').innerHTML=items.map(l=>`<div class="task"><span></span><div><div class="t lk" data-lead="${esc(l.id)}">${esc(leadTitle(l))}</div><div class="s"><span>${esc(SM[l.stage].l)}</span><span>${esc(nameOf(l.owner))}</span><span>${taskTab==='silent'?daysSince(lastTouch(l))+' დღე აქტივობის გარეშე':'შემდეგი ნაბიჯი არ არის'}</span></div></div><div class="r">${canEdit(l)?`<button class="btn sm" data-newfor="${esc(l.id)}" type="button">+ ნაბიჯი</button>`:''}</div></div>`).join('')||`<div class="empty">${taskTab==='silent'?'ყველა კლიენტთან იყო კომუნიკაცია ბოლო '+staleDays()+' დღეში.':'ყველა აქტიურ ლიდს აქვს შემდეგი ნაბიჯი.'}</div>`;
+    return;
+  }
+  items.sort((a,b)=>taskTab==='done'?0:a.due_at.localeCompare(b.due_at));
+  $('tasksList').innerHTML=items.map(t=>{ const l=leadById(t.lead_id), late=(t.status==='open'||t.status==='waiting')&&new Date(t.due_at)<now, ed=canEditTask(t);
+    return `<div class="task${t.status==='done'?' done':''}"><input type="checkbox" data-done="${esc(t.id)}" ${t.status==='done'?'checked':''} ${ed?'':'disabled'} aria-label="დასრულება">
+      <div><div class="t lk" data-task="${esc(t.id)}">${esc(t.description)}</div><div class="s"><span>${esc(TT[t.type])}</span>${l?`<span class="lk" data-lead="${esc(l.id)}">${esc(leadTitle(l))}</span>`:''}<span>${esc(nameOf(t.assignee))}</span><span>პრიორიტეტი: ${TP[t.priority]}</span>${t.status==='waiting'?'<span class="warn">პასუხის მოლოდინში</span>':''}${t.completed_at?`<span>დასრულდა ${fDT(t.completed_at)}</span>`:''}</div></div>
+      <div class="r ${late?'late':''}">${fDT(t.due_at)}</div></div>`; }).join('')||'<div class="empty">აქ დავალებები არ არის.</div>';
+}
+$('tTabs').addEventListener('click',e=>{ const b=e.target.closest('button[data-t]'); if(b){ taskTab=b.dataset.t; renderTasks(); } });
+$('tWho').addEventListener('input',renderTasks);
+$('newTaskBtn').addEventListener('click',()=>openTask(null,{}));
+$('tasksList').addEventListener('click',e=>{
+  const c=e.target.closest('[data-done]'); if(c){ toggleDone(c.dataset.done,c.checked); return; }
+  const lt=e.target.closest('[data-lead]'); if(lt){ openLead(lt.dataset.lead); return; }
+  const tk=e.target.closest('[data-task]'); if(tk){ openTask(tasks.find(t=>t.id===tk.dataset.task),{}); return; }
+  const nf=e.target.closest('[data-newfor]'); if(nf) openTask(null,{lead:nf.dataset.newfor});
+});
+async function toggleDone(id,done){
+  const t=tasks.find(x=>x.id===id); if(!t) return;
+  const {data,error}=await sb.from('tasks').update({status:done?'done':'open'}).eq('id',id).select();
+  if(error||!data.length){ toast('ვერ განახლდა: '+(error?error.message:'უფლება არ გაქვს')); renderAll(); return; }
+  Object.assign(t,data[0]); renderAll(); if(!done) return;
+  toast('დავალება დასრულდა');
+  const l=leadById(t.lead_id); if(l&&l.stage!=='lost'&&!nextStep(l)&&canEdit(l)) openTask(null,{lead:l.id,hint:'„'+leadTitle(l)+'“-ს აღარ აქვს შემდეგი ნაბიჯი. დაამატე შემდეგი Follow-up.'});
+}
+
+let taskEditing=null;
+function openTask(t,{lead,hint}){
+  taskEditing=t||null; const ro=t&&!canEditTask(t);
+  $('mtTitle').textContent=t?'დავალება':'ახალი დავალება'; $('mtMsg').textContent=hint||'';
+  $('mtMsg').style.color=hint?'var(--acc)':'';
+  const leadId=t?t.lead_id:(lead||'');
+  const avail=leads.filter(l=>l.id===leadId||(l.stage!=='lost'&&canEdit(l))).sort((a,b)=>leadTitle(a).localeCompare(leadTitle(b),'ka'));
+  $('mtLead').innerHTML=opt('','— კლიენტის გარეშე —',!leadId)+avail.map(l=>opt(l.id,leadTitle(l)+' · '+nameOf(l.owner),l.id===leadId)).join('');
+  const who=t?t.assignee:(leadId&&isAdmin()?(leadById(leadId)||{}).owner||me:me);
+  $('mtWho').innerHTML=(isAdmin()?activeMembers():[team[me]]).map(m=>opt(m.user_id,m.name,m.user_id===who)).join('');
+  $('mtWho').disabled=!isAdmin();
+  $('mtType').innerHTML=Object.entries(TT).map(([k,l])=>opt(k,l,k===(t?t.type:'followup'))).join('');
+  $('mtPrio').value=t?t.priority:'medium'; $('mtStatus').value=t?t.status:'open';
+  const def=new Date(Date.now()+DAY); def.setHours(11,0,0,0);
+  $('mtDue').value=toLocalInput(t?t.due_at:def); $('mtDesc').value=t?t.description:'';
+  for(const id of ['mtLead','mtType','mtPrio','mtStatus','mtDue','mtDesc']) $(id).disabled=ro;
+  $('mTaskForm').querySelector('.btn.primary').hidden=ro;
+  $('mtDelete').hidden=!t||!(isAdmin()||t.created_by===me);
+  $('mTask').hidden=false; $(ro?'mtDesc':'mtDesc').focus();
+}
+$('mTaskForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const desc=$('mtDesc').value.trim(); if(!desc){ $('mtMsg').textContent='აღწერა აუცილებელია.'; return; }
+  if(!$('mtDue').value){ $('mtMsg').textContent='მიუთითე თარიღი.'; return; }
+  const row={lead_id:$('mtLead').value||null,assignee:$('mtWho').value||me,type:$('mtType').value,priority:$('mtPrio').value,status:$('mtStatus').value,due_at:new Date($('mtDue').value).toISOString(),description:desc};
+  const btn=e.submitter; if(btn) btn.disabled=true;
+  const res=taskEditing?await sb.from('tasks').update(row).eq('id',taskEditing.id).select():await sb.from('tasks').insert(row).select();
+  if(btn) btn.disabled=false;
+  if(res.error||!res.data.length){ $('mtMsg').style.color=''; $('mtMsg').textContent='ვერ შეინახა: '+(res.error?res.error.message:'უფლება არ გაქვს'); return; }
+  const r=res.data[0], i=tasks.findIndex(x=>x.id===r.id); if(i>=0) tasks[i]=r; else tasks.push(r);
+  $('mTask').hidden=true; renderAll(); toast('დავალება შენახულია');
+});
+$('mtDelete').addEventListener('click',async()=>{ if(!taskEditing) return; if(!await confirmBox('დავალების წაშლა','„'+taskEditing.description+'“ წაიშლება.')) return;
+  const {error}=await sb.from('tasks').delete().eq('id',taskEditing.id); if(error){ $('mtMsg').textContent='ვერ წაიშალა: '+error.message; return; }
+  tasks=tasks.filter(t=>t.id!==taskEditing.id); $('mTask').hidden=true; renderAll(); });
+
+// ===== კლიენტის პროფილი =====
+function openLead(id){
+  editing = id ? leadById(id) : {id:null}; if(id&&!editing){ toast('ჩანაწერი ვერ მოიძებნა'); return; }
+  $('drawer').hidden=false; $('pMsg').textContent=''; fillForm(); renderSide();
+  setTimeout(()=>$('pForm').querySelector('[data-f="company"]').focus(),30);
+}
+function closeDrawer(){ $('drawer').hidden=true; editing=null; }
+$('pClose').addEventListener('click',closeDrawer);
+$('drawer').addEventListener('click',e=>{ if(e.target===$('drawer')) closeDrawer(); });
+document.addEventListener('keydown',e=>{ if(e.key!=='Escape') return; for(const m of ['mConfirm','mStage','mTask']) if(!$(m).hidden){ $(m).hidden=true; return; } if(!$('drawer').hidden) closeDrawer(); });
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('.modal').hidden=true));
+$('pCtype').addEventListener('change',()=>{ $('pIdWrap').hidden=$('pCtype').value!=='business'; });
+
+function fillForm(){
+  const l=editing, isNew=!l.id, ro=!isNew&&!canEdit(l);
+  fillMeta();
+  $('pLock').hidden=!ro; $('pLock').textContent=ro?'ამ კლიენტის რედაქტირება მხოლოდ მის პასუხისმგებელს ('+nameOf(l.owner)+') და ადმინისტრატორს შეუძლია. შენ ხედავ, მაგრამ ვერ ცვლი.':'';
+  $('pOwner').innerHTML=activeMembers().concat(l.owner&&team[l.owner]&&!team[l.owner].active?[team[l.owner]]:[]).map(m=>opt(m.user_id,m.name,m.user_id===(l.owner||me))).join('');
+  const defs={segment:'B2B',priority:'warm',client_type:'business',owner:me};
+  $('pForm').querySelectorAll('[data-f]').forEach(el=>{ const k=el.dataset.f; el.value = isNew ? (defs[k]??'') : (l[k]??defs[k]??''); el.disabled=ro; });
+  $('pOwner').disabled=ro||!isAdmin();
+  $('pIdWrap').hidden=$('pCtype').value!=='business';
+  $('pFirstStep').hidden=!isNew; $('pStageBtn').hidden=isNew||ro; $('pActions').hidden=ro; $('pDelete').hidden=isNew;
+  if(isNew){ $('fsType').innerHTML=Object.entries(TT).map(([k,v])=>opt(k,v,k==='call')).join(''); const d=new Date(Date.now()+DAY); d.setHours(11,0,0,0); $('fsDue').value=toLocalInput(d); $('fsDesc').value=''; }
+  $('pSide').hidden=isNew;
+}
+function fillMeta(){
+  const l=editing; if(!l) return; const isNew=!l.id;
+  $('pTitle').textContent=isNew?'ახალი ლიდი':leadTitle(l);
+  $('pMeta').innerHTML=isNew?'':`<span class="pill" style="--c:${SM[l.stage].c}">${esc(SM[l.stage].l)}</span> · ${dLabel(daysSince(l.stage_changed_at))} ამ ეტაპზე · სტატუსი: ${esc(statusLabel(statusOf(l)))} · ${esc(nameOf(l.owner))} · შეიქმნა ${fDate(l.created_at)}${l.stage==='lost'&&l.lost_reason?' · მიზეზი: '+esc(l.lost_reason):''}`;
+}
+function renderSide(){
+  const l=editing; if(!l||!l.id) return; const ed=canEdit(l), now=new Date();
+  const ts=openTasksOf(l.id);
+  $('pTasks').innerHTML=ts.map(t=>`<div class="li" data-task="${esc(t.id)}"><div><div class="t">${esc(t.description)}</div><div class="s">${esc(TT[t.type])} · ${esc(nameOf(t.assignee))}${t.status==='waiting'?' · პასუხის მოლოდინში':''}</div></div><div class="r ${new Date(t.due_at)<now?'late':''}">${fDT(t.due_at)}</div></div>`).join('')||(l.stage==='lost'?'<div class="empty">დაკარგული კლიენტი.</div>':'<div class="empty warn">⚠ შემდეგი ნაბიჯი არ არის განსაზღვრული.</div>');
+  $('pAddTask').hidden=!ed; $('aForm').hidden=!ed;
+  $('aType').innerHTML=Object.entries(ACT).map(([k,v])=>opt(k,v,k===($('aType').value||'call'))).join('');
+  const ev=[
+    ...notes.filter(n=>n.lead_id===l.id).map(n=>({at:n.created_at,c:'var(--pri)',h:ACT[n.type]+' · '+nameOf(n.owner),b:n.text,n:n.next_action})),
+    ...hist.filter(h=>h.lead_id===l.id).map(h=>({at:h.changed_at,c:(SM[h.to_stage]||{}).c,h:(h.from_stage?'ეტაპი: '+(SM[h.from_stage]||{l:h.from_stage}).l+' → '+(SM[h.to_stage]||{}).l:'ლიდი შეიქმნა: '+(SM[h.to_stage]||{}).l)+' · '+nameOf(h.changed_by),b:h.comment&&h.comment!=='ლიდი შეიქმნა'?h.comment:''})),
+    ...tasks.filter(t=>t.lead_id===l.id&&t.status==='done').map(t=>({at:t.completed_at||t.updated_at,c:'var(--ok)',h:'დავალება შესრულდა · '+TT[t.type]+' · '+nameOf(t.assignee),b:t.description})),
+  ].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  $('pTimeline').innerHTML=ev.map(e=>`<div class="ev" style="--c:${e.c}"><div class="h">${fDT(e.at)} · ${esc(e.h)}</div>${e.b?`<div class="b">${esc(e.b)}</div>`:''}${e.n?`<div class="n">შემდეგი: ${esc(e.n)}</div>`:''}</div>`).join('')||'<div class="empty">ისტორია ჯერ ცარიელია.</div>';
+}
+$('pTasks').addEventListener('click',e=>{ const r=e.target.closest('[data-task]'); if(r) openTask(tasks.find(t=>t.id===r.dataset.task),{}); });
+$('pAddTask').addEventListener('click',()=>openTask(null,{lead:editing.id}));
+$('pStageBtn').addEventListener('click',()=>openStageModal(editing));
+$('aForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const txt=$('aText').value.trim(); if(!txt) return;
+  const btn=e.submitter; if(btn) btn.disabled=true;
+  const {data,error}=await sb.from('notes').insert({lead_id:editing.id,type:$('aType').value,text:txt,next_action:$('aNext').value.trim()||null}).select();
+  if(btn) btn.disabled=false;
+  if(error){ toast('ვერ დაემატა: '+error.message); return; }
+  notes.unshift(data[0]); const l=leadById(editing.id); if(l) l.last_activity_at=data[0].created_at;
+  $('aText').value=''; $('aNext').value=''; renderSide(); toast('აქტივობა დაემატა');
+});
+
+function readForm(){
+  const o={}; $('pForm').querySelectorAll('[data-f]').forEach(el=>{ let v=el.value.trim(); o[el.dataset.f]=v===''?null:v; });
+  for(const k of ['potential_volume','expected_revenue']) if(o[k]!==null) o[k]=Number(o[k]);
+  if(o.client_type==='person') o.id_code=null; else if(o.id_code) o.id_code=o.id_code.replace(/\s/g,'');
+  return o;
+}
+function findDups(o,selfId){
+  const norm=s=>String(s||'').toLowerCase().replace(/["'«»„“]/g,'').replace(/[.,]/g,' ').split(/\s+/).filter(w=>w&&!['შპს','სს','ი.მ','იმ','llc','ltd','inc','gmbh','co'].includes(w)).join(' ');
+  const c=norm(o.company), em=(o.email||'').toLowerCase(), ph=digits(o.phone);
+  return leads.filter(l=>l.id!==selfId&&((c&&norm(l.company)===c)||(em&&(l.email||'').toLowerCase()===em)||(ph.length>=7&&digits(l.phone).endsWith(ph.slice(-9)))));
+}
+$('pForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const msg=$('pMsg'); msg.textContent='';
+  const o=readForm(), isNew=!editing.id;
+  if(!o.company&&!o.name){ msg.textContent='მიუთითე კომპანიის სახელი ან საკონტაქტო პირი.'; return; }
+  if(o.client_type==='business'&&!/^\d{9}(\d{2})?$/.test(o.id_code||'')){ msg.textContent='საიდენტიფიკაციო კოდი უნდა იყოს 9 ციფრი (კომპანია) ან 11 ციფრი (ი.მ.). თუ კოდი არ გაქვს, აირჩიე „ფიზიკური პირი“.'; return; }
+  if(o.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.email)){ msg.textContent='ელფოსტის ფორმატი არასწორია.'; return; }
+  if(o.website&&!/^https?:\/\//i.test(o.website)) o.website='https://'+o.website;
+  for(const k of ['potential_volume','expected_revenue']) if(o[k]!==null&&!(o[k]>=0)){ msg.textContent='თანხა უნდა იყოს 0 ან მეტი.'; return; }
+  const codeDup=o.id_code&&leads.find(l=>l.id!==editing.id&&l.id_code===o.id_code);
+  if(codeDup){ msg.textContent='ეს საიდენტიფიკაციო კოდი უკვე რეგისტრირებულია: „'+leadTitle(codeDup)+'“, პასუხისმგებელი: '+nameOf(codeDup.owner)+'.'; return; }
+  let step=null;
+  if(isNew){ const d=$('fsDesc').value.trim(); if(!d||!$('fsDue').value){ msg.textContent='ახალ ლიდს სჭირდება პირველი შემდეგი ნაბიჯი: აღწერა და თარიღი.'; return; }
+    step={type:$('fsType').value,description:d,due_at:new Date($('fsDue').value).toISOString()}; }
+  const dups=findDups(o,editing.id);
+  if(dups.length&&!await confirmBox('შესაძლო დუბლიკატი','მსგავსი ჩანაწერი უკვე არსებობს: '+dups.slice(0,3).map(l=>'„'+leadTitle(l)+'“ ('+nameOf(l.owner)+')').join(', ')+'. მაინც შევინახო?')) return;
+  if(!isNew&&!isAdmin()) delete o.owner;
+  const btn=$('pSave'); btn.disabled=true;
+  const res=isNew?await sb.from('leads').insert(o).select():await sb.from('leads').update(o).eq('id',editing.id).select();
+  if(res.error||!res.data.length){ btn.disabled=false; const m=res.error?res.error.message:''; msg.textContent=res.error&&res.error.code==='23505'?'ეს საიდენტიფიკაციო კოდი უკვე რეგისტრირებულია.':'ვერ შეინახა: '+(m||'უფლება არ გაქვს'); return; }
+  const row=res.data[0], i=leads.findIndex(l=>l.id===row.id); if(i>=0) leads[i]=row; else leads.push(row);
+  if(step){ const tr=await sb.from('tasks').insert({...step,lead_id:row.id,assignee:row.owner}).select();
+    if(tr.error) toast('ლიდი შეინახა, მაგრამ დავალება ვერ დაემატა: '+tr.error.message); else tasks.push(tr.data[0]); }
+  btn.disabled=false; editing=row; await loadTable('stage_history').catch(()=>{}); fillForm(); renderSide(); renderAll(); toast(isNew?'ლიდი დაემატა':'შენახულია');
+});
+$('pDelete').addEventListener('click',async()=>{
+  const l=editing; if(!l||!l.id) return;
+  if(!await confirmBox('კლიენტის წაშლა','„'+leadTitle(l)+'“ და მისი მთელი ისტორია და დავალებები სამუდამოდ წაიშლება.')) return;
+  const {error}=await sb.from('leads').delete().eq('id',l.id); if(error){ $('pMsg').textContent='ვერ წაიშალა: '+error.message; return; }
+  leads=leads.filter(x=>x.id!==l.id); tasks=tasks.filter(t=>t.lead_id!==l.id); closeDrawer(); renderAll(); toast('წაიშალა');
+});
+
+// ===== დადასტურება =====
+function confirmBox(title,text){ return new Promise(res=>{ $('mcTitle').textContent=title; $('mcText').textContent=text; $('mConfirm').hidden=false;
+  const done=v=>{ $('mConfirm').hidden=true; $('mcYes').onclick=null; $('mConfirm').querySelector('[data-close]').onclick=null; res(v); };
+  $('mcYes').onclick=()=>done(true); $('mConfirm').querySelector('[data-close]').onclick=()=>done(false); $('mcYes').focus(); }); }
+
+// ===== პარამეტრები =====
+async function renderSettings(){
+  if(!isAdmin()) return;
+  $('teamTbl').innerHTML='<thead><tr><th>სახელი</th><th>როლი</th><th>აქტიური</th><th class="num">ლიდები</th><th></th></tr></thead><tbody>'+
+    Object.values(team).sort((a,b)=>a.name.localeCompare(b.name,'ka')).map(m=>`<tr data-u="${esc(m.user_id)}"><td><input value="${esc(m.name)}" maxlength="60" data-k="name" aria-label="სახელი"></td>
+      <td><select data-k="role" ${m.user_id===me?'disabled':''}>${opt('manager','გაყიდვების მენეჯერი',m.role==='manager')}${opt('admin','ადმინისტრატორი',m.role==='admin')}</select></td>
+      <td><input type="checkbox" data-k="active" ${m.active?'checked':''} ${m.user_id===me?'disabled':''} style="width:20px;min-height:0" aria-label="აქტიური"></td>
+      <td class="num">${leads.filter(l=>l.owner===m.user_id).length}</td><td><button class="btn sm" data-save type="button">შენახვა</button></td></tr>`).join('')+'</tbody>';
+  $('staleDays').value=staleDays();
+  const {data,error}=await sb.rpc('admin_unlinked_users');
+  $('amUser').innerHTML=error?opt('','ვერ ჩაიტვირთა'):(data.length?data.map(u=>opt(u.user_id,u.email)).join(''):opt('','თავისუფალი ანგარიში არ არის'));
+}
+$('teamTbl').addEventListener('click',async e=>{ const b=e.target.closest('[data-save]'); if(!b) return; const tr=b.closest('tr'), u=tr.dataset.u;
+  const row={name:tr.querySelector('[data-k=name]').value.trim(),role:tr.querySelector('[data-k=role]').value,active:tr.querySelector('[data-k=active]').checked};
+  if(row.name.length<2){ toast('სახელი ძალიან მოკლეა'); return; }
+  const {error}=await sb.from('team').update(row).eq('user_id',u); if(error){ toast('ვერ შეინახა: '+error.message); return; }
+  Object.assign(team[u],row); renderAll(); toast('შენახულია'); });
+$('addMemberForm').addEventListener('submit',async e=>{ e.preventDefault(); $('amMsg').textContent='';
+  const u=$('amUser').value, name=$('amName').value.trim(); if(!u){ $('amMsg').textContent='აირჩიე ანგარიში.'; return; } if(name.length<2){ $('amMsg').textContent='ჩაწერე სახელი.'; return; }
+  const {error}=await sb.from('team').insert({user_id:u,name,role:$('amRole').value}); if(error){ $('amMsg').textContent='ვერ დაემატა: '+error.message; return; }
+  $('amName').value=''; await loadTable('team'); renderAll(); toast(name+' დაემატა გუნდს'); });
+$('staleForm').addEventListener('submit',async e=>{ e.preventDefault(); const v=Math.round(Number($('staleDays').value));
+  if(!(v>=1&&v<=365)){ $('staleMsg').textContent='1-დან 365-მდე.'; return; }
+  const {error}=await sb.from('settings').upsert({key:'stale_days',value:v}); if(error){ $('staleMsg').textContent='ვერ შეინახა: '+error.message; return; }
+  settings.stale_days=v; $('staleMsg').textContent=''; renderAll(); toast('შენახულია'); });
+
+// ===== Excel ექსპორტი =====
+let XLSXp=null;
+const loadXLSX=()=>XLSXp||(XLSXp=new Promise((res,rej)=>{ if(window.XLSX) return res(window.XLSX); const s=document.createElement('script');
+  s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload=()=>res(window.XLSX); s.onerror=()=>{XLSXp=null;rej(new Error('load'));}; document.head.append(s); }));
+$('xlsBtn').addEventListener('click',async()=>{
+  const list=filteredLeads(); if(!list.length){ toast('ექსპორტისთვის ჩანაწერი არ არის'); return; }
+  const btn=$('xlsBtn'); btn.disabled=true;
+  try{ const X=await loadXLSX();
+    const H=['კომპანია','სფერო','ტიპი','ვებგვერდი','ქვეყანა','ქალაქი','ზომა','წყარო','იურ. ფორმა','ს/კ','საკონტაქტო პირი','თანამდებობა','ტელეფონი','ელფოსტა','Telegram','WhatsApp','პასუხისმგებელი','პრიორიტეტი','ეტაპი','სტატუსი','დღე ეტაპზე','პოტ. ბრუნვა USD/თვე','მოსალ. შემოსავალი USD/თვე','ბირჟა / კონკურენტი','საჭიროებები','წინააღმდეგობები','კომენტარი','დაკარგვის მიზეზი','შემდეგი ნაბიჯი','შემდეგი ნაბიჯის თარიღი','ბოლო აქტივობა','შეიქმნა'];
+    const d=v=>v?new Date(v):null;
+    const rows=[H,...list.map(l=>{ const n=nextStep(l); return [l.company||'',l.sector||'',l.segment,l.website||'',l.country||'',l.city||'',l.company_size||'',l.source||'',l.client_type==='person'?'ფიზიკური პირი':'ბიზნესი',l.id_code||'',l.name||'',l.position||'',l.phone||'',l.email||'',l.telegram||'',l.whatsapp||'',nameOf(l.owner),PRIO[l.priority],SM[l.stage].l,statusLabel(statusOf(l)),daysSince(l.stage_changed_at),l.potential_volume??null,l.expected_revenue??null,l.current_exchange||'',l.needs||'',l.objections||'',l.info||'',l.lost_reason||'',n?TT[n.type]+': '+n.description:'',n?d(n.due_at):null,d(lastTouch(l)),d(l.created_at)]; })];
+    const ws=X.utils.aoa_to_sheet(rows,{cellDates:true,dateNF:'dd/mm/yyyy hh:mm'});
+    ws['!cols']=H.map((h,i)=>({wch:[0,10].includes(i)?24:[24,25,26].includes(i)?36:16}));
+    ws['!autofilter']={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:H.length-1}})};
+    const wb=X.utils.book_new(); X.utils.book_append_sheet(wb,ws,'კლიენტები');
+    const buf=X.write(wb,{bookType:'xlsx',type:'array'});
+    const url=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    const a=document.createElement('a'); a.href=url; a.download='LeadGen-'+ymd(new Date())+'.xlsx'; document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
+    toast('Excel: '+list.length+' ჩანაწერი');
+  }catch(e){ toast('Excel ფაილი ვერ შეიქმნა'); }
+  btn.disabled=false;
+});
+
+// ===== გაშვება =====
+sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+sb.auth.onAuthStateChange((ev,session)=>{
+  if(ev==='PASSWORD_RECOVERY') needPassword=true;
+  const uid=session?session.user.id:null;
+  if(!uid){ me=null; stopApp(); show('loginView'); return; }
+  if(uid===me && started) return;
+  me=uid; meEmail=session.user.email||''; setTimeout(startApp,0);
+});

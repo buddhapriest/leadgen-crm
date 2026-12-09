@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>LeadGen CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- შესვლა -->
+<div class="auth" id="loginView" hidden>
+  <form id="loginForm" autocomplete="on">
+    <div class="brand"><span class="logo">LG</span><b>LeadGen</b></div>
+    <h1>შესვლა</h1>
+    <p class="muted">გაყიდვების CRM · მხოლოდ გუნდის წევრებისთვის</p>
+    <label>ელფოსტა<input id="lEmail" type="email" autocomplete="username" required></label>
+    <label>პაროლი<input id="lPass" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary wide" id="loginBtn">შესვლა</button>
+    <p class="err" id="loginMsg"></p>
+    <button type="button" class="link" id="forgotBtn">დაგავიწყდა პაროლი?</button>
+  </form>
+</div>
+<div class="auth" id="pwView" hidden>
+  <form id="pwForm">
+    <div class="brand"><span class="logo">LG</span><b>LeadGen</b></div>
+    <h1>ახალი პაროლი</h1>
+    <p class="muted">მინიმუმ 8 სიმბოლო.</p>
+    <label>ახალი პაროლი<input id="pNew" type="password" autocomplete="new-password" required></label>
+    <label>გაიმეორე პაროლი<input id="pNew2" type="password" autocomplete="new-password" required></label>
+    <button class="btn primary wide" id="pwBtn">შენახვა</button>
+    <p class="err" id="pwMsg"></p>
+    <button type="button" class="link" id="pwCancel" hidden>გაუქმება</button>
+  </form>
+</div>
+<div class="auth" id="noTeamView" hidden>
+  <div class="card pad">
+    <div class="brand"><span class="logo">LG</span><b>LeadGen</b></div>
+    <h1>წვდომა ჯერ არ გაქვს</h1>
+    <p class="muted">შენი ანგარიში (<span id="noTeamEmail"></span>) გუნდს ჯერ არ არის მიბმული. სთხოვე ადმინისტრატორს, „პარამეტრები და მომხმარებლები“ გვერდზე დაგამატოს.</p>
+    <button class="btn" id="noTeamLogout">გასვლა</button>
+  </div>
+</div>
+
+<!-- აპლიკაცია -->
+<div class="app" id="appView" hidden>
+  <aside class="side" id="side">
+    <div class="brand"><span class="logo">LG</span><b>LeadGen</b></div>
+    <nav id="nav">
+      <a href="#dashboard" data-v="dashboard">Dashboard</a>
+      <a href="#leads" data-v="leads">ლიდები და კლიენტები</a>
+      <a href="#pipeline" data-v="pipeline">გაყიდვების პროცესი</a>
+      <a href="#tasks" data-v="tasks">დავალებები და Follow-up <span class="badge" id="taskBadge" hidden></span></a>
+      <a class="soon" title="ეტაპი 2">გუნდის შედეგები <i>მალე</i></a>
+      <a class="soon" title="ეტაპი 3">შემოსავალი და საკომისიოები <i>მალე</i></a>
+      <a class="soon" title="ეტაპი 2">აქტივობების ისტორია <i>მალე</i></a>
+      <a class="soon" title="ეტაპი 4">ანგარიშები <i>მალე</i></a>
+      <a href="#settings" data-v="settings" id="navSettings">პარამეტრები და მომხმარებლები</a>
+    </nav>
+    <div class="me">
+      <div><b id="meName"></b><span class="muted" id="meRole"></span></div>
+      <div class="me-actions">
+        <button class="btn sm" id="themeBtn" type="button">მუქი / ღია</button>
+        <button class="btn sm" id="changePwBtn" type="button">პაროლი</button>
+        <button class="btn sm" id="logoutBtn" type="button">გასვლა</button>
+      </div>
+    </div>
+  </aside>
+  <div class="topbar"><button class="btn sm" id="menuBtn" type="button" aria-label="მენიუ">☰</button><b id="topTitle">LeadGen</b></div>
+
+  <main class="main">
+    <div class="loadbar" id="loadbar" hidden>იტვირთება…</div>
+    <div class="errbar" id="errbar" hidden></div>
+
+    <!-- DASHBOARD -->
+    <section class="view" id="v-dashboard" hidden>
+      <header class="vh">
+        <div><h1>Dashboard</h1><p class="muted" id="dashSub"></p></div>
+        <div class="period" id="period">
+          <button data-p="today">დღეს</button><button data-p="week">კვირა</button><button data-p="month" class="on">თვე</button><button data-p="quarter">კვარტალი</button>
+          <span class="custom"><input type="date" id="pFrom" aria-label="დან"><input type="date" id="pTo" aria-label="მდე"></span>
+        </div>
+      </header>
+      <div class="kpis" id="kpis"></div>
+      <p class="note">ფაქტობრივი სავაჭრო ბრუნვა, მიღებული შემოსავალი და თვის მიზნები ეტაპ 3-ში დაემატება (ტრანზაქციების აღრიცხვით). აქ ნაჩვენები თანხები ლიდების ბარათებში შეყვანილი <b>სავარაუდო</b> მაჩვენებლებია.</p>
+      <div class="grid2">
+        <div class="card"><h2>გაყიდვების პროცესი ეტაპების მიხედვით</h2><div id="dPipe"></div></div>
+        <div class="card"><h2>თანამშრომლების მიხედვით <span class="muted sm" id="dTeamPeriod"></span></h2><div class="scroll"><table class="tbl" id="dTeam"></table></div></div>
+      </div>
+      <div class="grid3">
+        <div class="card"><h2>საჭიროებს ყურადღებას</h2><div id="dAttn" class="list"></div></div>
+        <div class="card"><h2>ვადაგადაცილებული დავალებები</h2><div id="dOver" class="list"></div></div>
+        <div class="card"><h2>მომავალი შეხვედრები</h2><div id="dMeet" class="list"></div></div>
+        <div class="card"><h2>ყველაზე მაღალი პოტენციალის ლიდები</h2><div id="dHot" class="list"></div></div>
+        <div class="card"><h2>უმოძრაო გარიგებები</h2><div id="dStale" class="list"></div></div>
+        <div class="card"><h2>ბოლო აქტივობები</h2><div id="dRecent" class="list"></div></div>
+      </div>
+    </section>
+
+    <!-- LEADS -->
+    <section class="view" id="v-leads" hidden>
+      <header class="vh">
+        <div><h1>ლიდები და კლიენტები</h1><p class="muted" id="leadsCount"></p></div>
+        <div class="row"><button class="btn" id="xlsBtn" type="button">Excel-ში ექსპორტი</button><button class="btn primary" id="newLeadBtn" type="button">+ ახალი ლიდი</button></div>
+      </header>
+      <div class="filters">
+        <input id="fQ" type="search" placeholder="ძებნა: კომპანია, კონტაქტი, ტელეფონი, ელფოსტა, ს/კ" aria-label="ძებნა">
+        <select id="fOwner" aria-label="მენეჯერი"></select>
+        <select id="fStage" aria-label="ეტაპი"></select>
+        <select id="fStatus" aria-label="სტატუსი"></select>
+        <select id="fSector" aria-label="სფერო"></select>
+        <select id="fPriority" aria-label="პრიორიტეტი"></select>
+        <select id="fSegment" aria-label="ტიპი"></select>
+        <button class="btn sm" id="fReset" type="button">გასუფთავება</button>
+      </div>
+      <div class="card flush"><div class="scroll"><table class="tbl hover" id="leadsTbl"></table></div><div class="empty" id="leadsEmpty" hidden></div></div>
+    </section>
+
+    <!-- PIPELINE -->
+    <section class="view" id="v-pipeline" hidden>
+      <header class="vh">
+        <div><h1>გაყიდვების პროცესი</h1><p class="muted">გადაათრიე ბარათი სხვა ეტაპზე, ან დააჭირე „ეტაპი“ ღილაკს. ეტაპის შეცვლა მხოლოდ პასუხისმგებელს და ადმინისტრატორს შეუძლია.</p></div>
+        <div class="filters tight">
+          <select id="kOwner" aria-label="მენეჯერი"></select>
+          <select id="kSegment" aria-label="ტიპი"></select>
+          <select id="kPriority" aria-label="პრიორიტეტი"></select>
+        </div>
+      </header>
+      <div class="kanban" id="kanban"></div>
+    </section>
+
+    <!-- TASKS -->
+    <section class="view" id="v-tasks" hidden>
+      <header class="vh">
+        <div><h1>დავალებები და Follow-up-ები</h1><p class="muted" id="tasksSub"></p></div>
+        <div class="row"><select id="tWho" aria-label="თანამშრომელი"></select><button class="btn primary" id="newTaskBtn" type="button">+ ახალი დავალება</button></div>
+      </header>
+      <div class="tabs" id="tTabs">
+        <button data-t="overdue">ვადაგადაცილებული <span></span></button>
+        <button data-t="today" class="on">დღეს <span></span></button>
+        <button data-t="meet">დღევანდელი შეხვედრები <span></span></button>
+        <button data-t="upcoming">მომავალი <span></span></button>
+        <button data-t="waiting">პასუხის მოლოდინში <span></span></button>
+        <button data-t="silent">კომუნიკაციის გარეშე <span></span></button>
+        <button data-t="nonext">შემდეგი ნაბიჯის გარეშე <span></span></button>
+        <button data-t="done">დასრულებული <span></span></button>
+      </div>
+      <div class="card flush"><div id="tasksList"></div></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view" id="v-settings" hidden>
+      <header class="vh"><div><h1>პარამეტრები და მომხმარებლები</h1><p class="muted">მხოლოდ ადმინისტრატორისთვის.</p></div></header>
+      <div class="grid2">
+        <div class="card">
+          <h2>გუნდი</h2>
+          <div class="scroll"><table class="tbl" id="teamTbl"></table></div>
+          <h3>ახალი წევრის დამატება</h3>
+          <p class="muted sm">ჯერ Supabase-ში შექმენი ანგარიში (Authentication → Users → Add user), შემდეგ აქ მიაბი სახელი და როლი.</p>
+          <form id="addMemberForm" class="row wrap">
+            <select id="amUser" required aria-label="ანგარიში"></select>
+            <input id="amName" placeholder="სახელი გვარი" required maxlength="60" aria-label="სახელი">
+            <select id="amRole" aria-label="როლი"><option value="manager">გაყიდვების მენეჯერი</option><option value="admin">ადმინისტრატორი</option></select>
+            <button class="btn primary">დამატება</button>
+          </form>
+          <p class="err" id="amMsg"></p>
+        </div>
+        <div class="card">
+          <h2>არააქტიურობის ზღვარი</h2>
+          <p class="muted sm">რამდენი დღე აქტივობის გარეშე ჩაითვალოს ლიდი ან გარიგება „უმოძრაოდ“.</p>
+          <form id="staleForm" class="row"><input id="staleDays" type="number" min="1" max="365" required aria-label="დღეები"><span>დღე</span><button class="btn primary">შენახვა</button></form>
+          <p class="err" id="staleMsg"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- კლიენტის პროფილი -->
+<div class="drawer" id="drawer" hidden>
+  <div class="dpanel" role="dialog" aria-modal="true" aria-labelledby="pTitle">
+    <header class="dhead">
+      <div><h2 id="pTitle"></h2><div class="muted" id="pMeta"></div></div>
+      <div class="row"><button class="btn" id="pStageBtn" type="button">ეტაპი</button><button class="btn" id="pClose" type="button">დახურვა</button></div>
+    </header>
+    <div class="lock" id="pLock" hidden></div>
+    <div class="dbody">
+      <form id="pForm" class="pform" autocomplete="off" novalidate>
+        <fieldset><legend>კომპანია</legend>
+          <label class="full">კომპანიის სახელი<input data-f="company" maxlength="120"></label>
+          <label>საქმიანობის სფერო<input data-f="sector" list="dlSectors" maxlength="60"></label>
+          <label>კლიენტის ტიპი<select data-f="segment"><option>B2B</option><option>OTC</option><option>VIP</option></select></label>
+          <label>ვებგვერდი<input data-f="website" maxlength="200" placeholder="https://"></label>
+          <label>კომპანიის ზომა<select data-f="company_size"><option value="">—</option><option>1–10</option><option>11–50</option><option>51–200</option><option>201–1000</option><option>1000+</option></select></label>
+          <label>ქვეყანა<input data-f="country" maxlength="60" list="dlCountries"></label>
+          <label>ქალაქი<input data-f="city" maxlength="60"></label>
+          <label>ლიდის წყარო<input data-f="source" list="dlSources" maxlength="60"></label>
+          <label>იურიდიული ფორმა<select data-f="client_type" id="pCtype"><option value="business">ბიზნესი (კომპანია / ი.მ.)</option><option value="person">ფიზიკური პირი</option></select></label>
+          <label id="pIdWrap">საიდენტიფიკაციო კოდი<input data-f="id_code" inputmode="numeric" maxlength="11" placeholder="9 ან 11 ციფრი"></label>
+        </fieldset>
+        <fieldset><legend>საკონტაქტო პირი</legend>
+          <label>სახელი გვარი<input data-f="name" maxlength="120"></label>
+          <label>თანამდებობა<input data-f="position" list="dlPositions" maxlength="60"></label>
+          <label>ტელეფონი<input data-f="phone" type="tel" maxlength="40"></label>
+          <label>ელფოსტა<input data-f="email" type="email" maxlength="120"></label>
+          <label>Telegram<input data-f="telegram" maxlength="60" placeholder="@username"></label>
+          <label>WhatsApp<input data-f="whatsapp" maxlength="40" placeholder="+995…"></label>
+        </fieldset>
+        <fieldset><legend>გაყიდვები</legend>
+          <label>პასუხისმგებელი<select data-f="owner" id="pOwner"></select></label>
+          <label>პრიორიტეტი<select data-f="priority"><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select></label>
+          <label>პოტენციური ბრუნვა (USD / თვე)<input data-f="potential_volume" type="number" min="0" step="1" inputmode="decimal"></label>
+          <label>მოსალოდნელი შემოსავალი (USD / თვე)<input data-f="expected_revenue" type="number" min="0" step="1" inputmode="decimal"></label>
+          <label class="full">მიმდინარე ბირჟა / კონკურენტი<input data-f="current_exchange" maxlength="120"></label>
+          <label class="full">ძირითადი საჭიროებები<textarea data-f="needs" maxlength="2000" rows="2"></textarea></label>
+          <label class="full">ძირითადი წინააღმდეგობები<textarea data-f="objections" maxlength="2000" rows="2"></textarea></label>
+          <label class="full">დამატებითი კომენტარები<textarea data-f="info" maxlength="3000" rows="2"></textarea></label>
+        </fieldset>
+        <fieldset id="pFirstStep"><legend>პირველი შემდეგი ნაბიჯი <span class="req">*</span></legend>
+          <label>ტიპი<select id="fsType"></select></label>
+          <label>თარიღი და დრო<input id="fsDue" type="datetime-local"></label>
+          <label class="full">აღწერა<input id="fsDesc" maxlength="300" placeholder="მაგ. დარეკვა და შეხვედრის დანიშვნა"></label>
+        </fieldset>
+        <p class="err" id="pMsg"></p>
+        <div class="row" id="pActions">
+          <button class="btn primary" id="pSave">შენახვა</button>
+          <button class="btn danger" type="button" id="pDelete">წაშლა</button>
+        </div>
+      </form>
+      <div class="pside" id="pSide">
+        <div class="card"><h3>შემდეგი ნაბიჯები</h3><div id="pTasks" class="list"></div><button class="btn sm" id="pAddTask" type="button">+ დავალება</button></div>
+        <div class="card">
+          <h3>აქტივობის დამატება</h3>
+          <form id="aForm" class="aform">
+            <select id="aType" aria-label="აქტივობის ტიპი"></select>
+            <textarea id="aText" rows="2" maxlength="2000" placeholder="რა მოხდა?" aria-label="აღწერა" required></textarea>
+            <input id="aNext" maxlength="300" placeholder="შემდეგი მოქმედება (არასავალდებულო)" aria-label="შემდეგი მოქმედება">
+            <button class="btn primary sm">დამატება</button>
+          </form>
+        </div>
+        <div class="card"><h3>ისტორია</h3><div id="pTimeline" class="timeline"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ეტაპის შეცვლა -->
+<div class="modal" id="mStage" hidden>
+  <form class="mbox" id="mStageForm">
+    <h2>ეტაპის შეცვლა</h2>
+    <p class="muted" id="msLead"></p>
+    <label>ახალი ეტაპი<select id="msStage"></select></label>
+    <label id="msLostWrap">დაკარგვის მიზეზი <span class="req">*</span><input id="msLost" list="dlLost" maxlength="300"></label>
+    <label>კომენტარი (არასავალდებულო)<textarea id="msComment" rows="2" maxlength="1000"></textarea></label>
+    <p class="err" id="msMsg"></p>
+    <div class="row"><button class="btn primary">შეცვლა</button><button class="btn" type="button" data-close>გაუქმება</button></div>
+  </form>
+</div>
+
+<!-- დავალება -->
+<div class="modal" id="mTask" hidden>
+  <form class="mbox" id="mTaskForm">
+    <h2 id="mtTitle">ახალი დავალება</h2>
+    <label>კლიენტი<select id="mtLead"></select></label>
+    <label>პასუხისმგებელი<select id="mtWho"></select></label>
+    <div class="row2"><label>ტიპი<select id="mtType"></select></label><label>პრიორიტეტი<select id="mtPrio"><option value="high">მაღალი</option><option value="medium" selected>საშუალო</option><option value="low">დაბალი</option></select></label></div>
+    <div class="row2"><label>შესრულების თარიღი<input id="mtDue" type="datetime-local" required></label><label>სტატუსი<select id="mtStatus"><option value="open">ღია</option><option value="waiting">პასუხის მოლოდინში</option><option value="done">დასრულებული</option><option value="cancelled">გაუქმებული</option></select></label></div>
+    <label>აღწერა<textarea id="mtDesc" rows="2" maxlength="1000" required></textarea></label>
+    <p class="err" id="mtMsg"></p>
+    <div class="row"><button class="btn primary">შენახვა</button><button class="btn" type="button" data-close>გაუქმება</button><button class="btn danger" type="button" id="mtDelete" hidden>წაშლა</button></div>
+  </form>
+</div>
+
+<!-- დადასტურება -->
+<div class="modal" id="mConfirm" hidden>
+  <div class="mbox"><h2 id="mcTitle"></h2><p id="mcText"></p><div class="row"><button class="btn primary" id="mcYes" type="button">დიახ</button><button class="btn" type="button" data-close>გაუქმება</button></div></div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<datalist id="dlSectors"></datalist>
+<datalist id="dlSources"><option value="რეკომენდაცია"><option value="LinkedIn"><option value="Telegram"><option value="ღონისძიება / კონფერენცია"><option value="ვებგვერდი"><option value="ცივი ზარი"><option value="პარტნიორი"><option value="Facebook"><option value="Instagram"></datalist>
+<datalist id="dlPositions"><option value="CEO"><option value="CFO"><option value="COO"><option value="Owner"><option value="Founder"><option value="Director"><option value="Head of Finance"><option value="Treasury Manager"><option value="Manager"></datalist>
+<datalist id="dlCountries"><option value="საქართველო"><option value="თურქეთი"><option value="სომხეთი"><option value="აზერბაიჯანი"><option value="უკრაინა"><option value="ყაზახეთი"><option value="არაბთა გაერთიანებული საამიროები"><option value="გერმანია"><option value="დიდი ბრიტანეთი"><option value="აშშ"></datalist>
+<datalist id="dlLost"><option value="აირჩია კონკურენტი"><option value="ფასი / საკომისიო"><option value="Compliance ვერ გაიარა"><option value="აღარ პასუხობს"><option value="არ არის საჭიროება"><option value="გადადო"><option value="არასწორი კონტაქტი"></datalist>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
