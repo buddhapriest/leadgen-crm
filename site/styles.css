@@ -3,7 +3,7 @@
   --bg:light-dark(#f4f6f9,#0f1115);--side:light-dark(#ffffff,#15181e);--card:light-dark(#ffffff,#171a21);--panel:light-dark(#eef1f6,#1e222b);
   --ink:light-dark(#111418,#eef1f6);--mut:light-dark(#5d6675,#99a2b3);--line:light-dark(#e1e5ec,#272c36);
   --pri:light-dark(#2f6bff,#5b8cff);--pri-ink:#fff;--acc:light-dark(#d9690a,#ff9a3d);--bad:light-dark(#d33a2f,#ff6b5f);--ok:light-dark(#11804a,#3fcf83);
-  --hot:#e5483e;--warm:#f29b1f;--cold:#5b8cff;--r:10px;--shadow:0 1px 2px rgb(0 0 0/.05),0 4px 16px rgb(0 0 0/.04)}
+  --p-high:#e5483e;--p-medium:#f29b1f;--p-low:#8a93a6;--r:10px;--shadow:0 1px 2px rgb(0 0 0/.05),0 4px 16px rgb(0 0 0/.04)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -121,7 +121,7 @@ nav a i{font-style:normal;font-size:11px;border:1px solid var(--line);border-rad
 .pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;white-space:nowrap;background:color-mix(in srgb,var(--c,#888) 16%,transparent);color:color-mix(in srgb,var(--c,#888) 75%,var(--ink))}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:5px;background:var(--panel);color:var(--mut);white-space:nowrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
-.prio-hot{background:var(--hot)}.prio-warm{background:var(--warm)}.prio-cold{background:var(--cold)}
+.prio-high{background:var(--p-high)}.prio-medium{background:var(--p-medium)}.prio-low{background:var(--p-low)}
 .late{color:var(--bad);font-weight:600}.today{color:var(--ok);font-weight:600}.warn{color:var(--acc);font-weight:600}
 
 /* kanban */
@@ -206,3 +206,14 @@ nav a i{font-style:normal;font-size:11px;border:1px solid var(--line);border-rad
 .arow .lk{color:var(--pri);cursor:pointer}
 .arow .df{font-size:12px;color:var(--mut);margin-top:2px;overflow-wrap:anywhere}
 .setform{display:flex;flex-direction:column;gap:10px}.setform .row input{width:110px}.setform .chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.setform .chk input{width:18px;min-height:0}.setform .btn{align-self:flex-start}
+
+/* ეტაპი 4 */
+.filters.more{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.filters.more input,.filters.more select{width:100%}
+.mbox.wide{width:min(900px,100%)}
+.imprev{max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.imprev .tbl td,.imprev .tbl th{padding:6px 8px;font-size:13px;white-space:nowrap}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.rtable{margin-top:14px}.rtable h2{margin:0 0 8px}
+#repTables .card{margin-bottom:14px}
+.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px}.chk input{width:18px;min-height:0}

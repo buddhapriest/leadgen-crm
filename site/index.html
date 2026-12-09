@@ -56,7 +56,7 @@
       <a href="#tasks" data-v="tasks">დავალებები და Follow-up <span class="badge" id="taskBadge" hidden></span></a>
       <a href="#team" data-v="team">გუნდის შედეგები</a>
       <a href="#activity" data-v="activity">აქტივობების ისტორია</a>
-      <a class="soon" title="ეტაპი 4">ანგარიშები <i>მალე</i></a>
+      <a href="#reports" data-v="reports">ანგარიშები</a>
       <a href="#settings" data-v="settings" id="navSettings">პარამეტრები და მომხმარებლები</a>
     </nav>
     <div class="me">
@@ -102,7 +102,7 @@
     <section class="view" id="v-leads" hidden>
       <header class="vh">
         <div><h1>ლიდები და კლიენტები</h1><p class="muted" id="leadsCount"></p></div>
-        <div class="row"><button class="btn" id="xlsBtn" type="button">Excel-ში ექსპორტი</button><button class="btn primary" id="newLeadBtn" type="button">+ ახალი ლიდი</button></div>
+        <div class="row"><button class="btn" id="importBtn" type="button">იმპორტი</button><button class="btn" id="csvBtn" type="button">CSV</button><button class="btn" id="xlsBtn" type="button">Excel</button><button class="btn primary" id="newLeadBtn" type="button">+ ახალი ლიდი</button></div>
       </header>
       <div class="filters">
         <input id="fQ" type="search" placeholder="ძებნა: კომპანია, კონტაქტი, ტელეფონი, ელფოსტა, ს/კ" aria-label="ძებნა">
@@ -112,7 +112,16 @@
         <select id="fSector" aria-label="სფერო"></select>
         <select id="fPriority" aria-label="პრიორიტეტი"></select>
         <select id="fSegment" aria-label="ტიპი"></select>
+        <button class="btn sm" id="fMore" type="button" aria-expanded="false">მეტი ფილტრი</button>
         <button class="btn sm" id="fReset" type="button">გასუფთავება</button>
+      </div>
+      <div class="filters more" id="fMoreBox" hidden>
+        <label>შეიქმნა (დან)<input type="date" id="fFrom"></label>
+        <label>შეიქმნა (მდე)<input type="date" id="fTo"></label>
+        <label>ქვეყანა<select id="fCountry"></select></label>
+        <label>წყარო<select id="fSource"></select></label>
+        <label>აქტივობის გარეშე<select id="fSilent"><option value="">ნებისმიერი</option><option value="7">7+ დღე</option><option value="14">14+ დღე</option><option value="30">30+ დღე</option><option value="60">60+ დღე</option></select></label>
+        <label>შემდეგი ნაბიჯი<select id="fNext"><option value="">ნებისმიერი</option><option value="none">არ აქვს</option><option value="overdue">ვადაგადაცილებული</option><option value="today">დღეს</option><option value="week">ამ 7 დღეში</option></select></label>
       </div>
       <div class="card flush"><div class="scroll"><table class="tbl hover" id="leadsTbl"></table></div><div class="empty" id="leadsEmpty" hidden></div></div>
     </section>
@@ -171,6 +180,7 @@
     <section class="view" id="v-activity" hidden>
       <header class="vh">
         <div><h1>აქტივობების ისტორია</h1><p class="muted" id="actSub"></p></div>
+        <div class="row"><button class="btn" id="actCsv" type="button">CSV</button><button class="btn" id="actXls" type="button">Excel</button></div>
       </header>
       <div class="filters">
         <input id="aQ" type="search" placeholder="ძებნა: კლიენტი ან ტექსტი" aria-label="ძებნა">
@@ -180,6 +190,29 @@
       </div>
       <div class="card flush"><div id="actList"></div><div class="empty" id="actEmpty" hidden></div></div>
       <div class="row" style="margin-top:10px"><button class="btn sm" id="actMore" type="button" hidden>მეტის ჩვენება</button></div>
+    </section>
+
+    <!-- REPORTS -->
+    <section class="view" id="v-reports" hidden>
+      <header class="vh">
+        <div><h1>ანგარიშები</h1><p class="muted" id="repSub"></p></div>
+        <div class="row"><button class="btn" id="repCsv" type="button">CSV</button><button class="btn" id="repXls" type="button">Excel</button></div>
+      </header>
+      <div class="filters">
+        <select id="repType" aria-label="ანგარიში">
+          <option value="sales">გაყიდვების ანგარიში</option>
+          <option value="team">თანამშრომლების შედეგები</option>
+          <option value="acq">ახალი კლიენტების მოზიდვა</option>
+          <option value="conv">კონვერსია</option>
+          <option value="lost">დაკარგული კლიენტები</option>
+          <option value="fu">Follow-up-ების ეფექტურობა</option>
+        </select>
+        <select id="repWho" aria-label="თანამშრომელი"></select>
+        <div class="period" id="rPeriod"><button data-p="today">დღე</button><button data-p="week">კვირა</button><button data-p="month" class="on">თვე</button><button data-p="quarter">კვარტალი</button><span class="custom"><input type="date" id="rFrom" aria-label="დან"><input type="date" id="rTo" aria-label="მდე"></span></div>
+      </div>
+      <p class="note" id="repNote"></p>
+      <div class="kpis" id="repCards"></div>
+      <div id="repTables"></div>
     </section>
 
     <!-- SETTINGS -->
@@ -206,7 +239,9 @@
             <label>გარიგება „გაჩერებულია“, თუ ერთ ეტაპზეა<span class="row"><input id="sStuck" type="number" min="1" max="365" required><span>დღეზე მეტი</span></span></label>
             <label>შეხვედრის შეხსენება<span class="row"><input id="sMeet" type="number" min="0.25" max="72" step="0.25" required><span>საათით ადრე</span></span></label>
             <label>მაღალი პრიორიტეტის დავალების შეხსენება<span class="row"><input id="sDue" type="number" min="1" max="168" required><span>საათით ადრე</span></span></label>
-            <label class="chk"><input type="checkbox" id="sRank"> მენეჯერები ხედავენ ერთმანეთის შედეგებს „გუნდის შედეგებში“</label>
+            <label class="chk"><input type="checkbox" id="sRank"> მენეჯერები ხედავენ ერთმანეთის შედეგებს „გუნდის შედეგებში“ და ანგარიშებში</label>
+            <label class="chk"><input type="checkbox" id="sAuto"> ეტაპის ცვლილებისას, თუ შემდეგი ნაბიჯი არ არის, Follow-up ავტომატურად შეიქმნას</label>
+            <label>ავტომატური Follow-up-ის ვადა<span class="row"><input id="sAutoDays" type="number" min="0" max="30" required><span>დღეში, 11:00-ზე</span></span></label>
             <button class="btn primary">შენახვა</button>
           </form>
           <p class="muted sm">შეხსენებებს სისტემა ყოველ 10 წუთში ამოწმებს, საიტი ღია არ უნდა იყოს. ერთსა და იმავე მოვლენაზე შეტყობინება ერთხელ მოდის.</p>
@@ -230,7 +265,7 @@
         <fieldset><legend>კომპანია</legend>
           <label class="full">კომპანიის სახელი<input data-f="company" maxlength="120"></label>
           <label>საქმიანობის სფერო<input data-f="sector" list="dlSectors" maxlength="60"></label>
-          <label>კლიენტის ტიპი<select data-f="segment"><option>B2B</option><option>OTC</option><option>VIP</option></select></label>
+          <label>კლიენტის ტიპი<select data-f="segment"><option>B2B</option><option>VIP</option></select></label>
           <label>ვებგვერდი<input data-f="website" maxlength="200" placeholder="https://"></label>
           <label>კომპანიის ზომა<select data-f="company_size"><option value="">—</option><option>1–10</option><option>11–50</option><option>51–200</option><option>201–1000</option><option>1000+</option></select></label>
           <label>ქვეყანა<input data-f="country" maxlength="60" list="dlCountries"></label>
@@ -249,7 +284,7 @@
         </fieldset>
         <fieldset><legend>გაყიდვები</legend>
           <label>პასუხისმგებელი<select data-f="owner" id="pOwner"></select></label>
-          <label>პრიორიტეტი<select data-f="priority"><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select></label>
+          <label>პრიორიტეტი<select data-f="priority"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
           <label class="full">მიმდინარე ბირჟა / კონკურენტი<input data-f="current_exchange" maxlength="120"></label>
           <label class="full">ძირითადი საჭიროებები<textarea data-f="needs" maxlength="2000" rows="2"></textarea></label>
           <label class="full">ძირითადი წინააღმდეგობები<textarea data-f="objections" maxlength="2000" rows="2"></textarea></label>
@@ -308,6 +343,20 @@
     <p class="err" id="mtMsg"></p>
     <div class="row"><button class="btn primary">შენახვა</button><button class="btn" type="button" data-close>გაუქმება</button><button class="btn danger" type="button" id="mtDelete" hidden>წაშლა</button></div>
   </form>
+</div>
+
+<!-- იმპორტი -->
+<div class="modal" id="mImport" hidden>
+  <div class="mbox wide">
+    <h2>კლიენტების იმპორტი</h2>
+    <p class="muted sm">CSV ან Excel ფაილი. პირველი სტრიქონი სვეტების სახელებია (მაგ. „კომპანია“, „საკონტაქტო პირი“, „ტელეფონი“, „ელფოსტა“, „სფერო“, „ტიპი“, „წყარო“, „ს/კ“). ყველა იმპორტირებულ კლიენტს ავტომატურად შეექმნება პირველი ნაბიჯი: ზარი ხვალ 11:00-ზე.</p>
+    <div class="row wrap"><input type="file" id="imFile" accept=".csv,.xlsx,.xls,text/csv" aria-label="ფაილი"><button class="btn sm" id="imTpl" type="button">შაბლონი (Excel)</button></div>
+    <div class="row2"><label>პასუხისმგებელი<select id="imOwner"></select></label><label class="chk" style="align-self:end"><input type="checkbox" id="imSkipDup" checked> შესაძლო დუბლიკატები გამოტოვე</label></div>
+    <p class="muted sm" id="imSum"></p>
+    <div class="scroll imprev"><table class="tbl" id="imTbl"></table></div>
+    <p class="err" id="imMsg"></p>
+    <div class="row"><button class="btn primary" id="imGo" type="button" disabled>იმპორტი</button><button class="btn" type="button" data-close>დახურვა</button></div>
+  </div>
 </div>
 
 <!-- დადასტურება -->
